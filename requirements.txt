@@ -1,0 +1,10 @@
+customtkinter
+PyPDF2
+pypdfium2
+pytesseract
+pdfplumber
+pandas
+openpyxl
+sumy
+Pillow
+tkinterdnd2
