@@ -64,12 +64,56 @@ def extract_tables(input_path, pages, output_dir):
             
             for page_num in page_numbers:
                 page = pdf.pages[page_num]
-                tables = page.extract_tables()
                 
-                for table in tables:
-                    if table and len(table) > 0:
-                        all_tables.append(table)
-                        table_info.append((table, page_num + 1))  # Store 1-indexed page
+                strategies = [
+                    # 1. Çizgi toleranslarını artırarak (hizalama bozukluklarını aşmak için)
+                    {"vertical_strategy": "lines", "horizontal_strategy": "lines", "intersection_y_tolerance": 15, "intersection_x_tolerance": 15},
+                    # 2. Çizgiler algılanamıyorsa metin boşluklarına göre ayırma stratejisi
+                    {"vertical_strategy": "text", "horizontal_strategy": "text"},
+                    # 3. Varsayılan ayarlar
+                    None
+                ]
+                
+                best_tables = []
+                max_cells = 0
+                
+                for strategy in strategies:
+                    try:
+                        current_tables = page.extract_tables(table_settings=strategy) if strategy else page.extract_tables()
+                        
+                        valid_tables = []
+                        cells_count = 0
+                        for t in current_tables:
+                            if not t or len(t) == 0: continue
+                            
+                            # Tek hücreli (1x1 ve tüm içeriğin yığıldığı) hatalı algılamaları sayma
+                            is_single_cell = (len(t) == 1 and len(t[0]) == 1)
+                            if not is_single_cell:
+                                valid_tables.append(t)
+                                cells_count += sum(len(row) for row in t)
+                        
+                        # Uygulanan stratejiler arasında en çok ayrıştırılmış hücre/sütun çıkanı seç
+                        if cells_count > max_cells:
+                            max_cells = cells_count
+                            best_tables = valid_tables
+                    except Exception:
+                        pass
+                
+                # Eğer birden fazla hücreye sahip bir tablo bulunamadıysa, varsayılan metoda geri dön (veriyi kaybetmemek için)
+                if not best_tables:
+                    best_tables = [t for t in page.extract_tables() if t and len(t) > 0]
+
+                for table in best_tables:
+                    # Boş satırları (tamamen boş veya null olan satırları) temizle
+                    cleaned_table = []
+                    for row in table:
+                        # Satırda en az bir tane boş olmayan (boşluk karakteri haricinde) hücre var mı?
+                        if any(cell is not None and str(cell).strip() != "" for cell in row):
+                            cleaned_table.append(row)
+                    
+                    if len(cleaned_table) > 0:
+                        all_tables.append(cleaned_table)
+                        table_info.append((cleaned_table, page_num + 1))  # Store 1-indexed page
         
         if len(all_tables) > 0:
             with pd.ExcelWriter(output_file, engine='openpyxl') as writer:
