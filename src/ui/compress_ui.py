@@ -82,6 +82,12 @@ class CompressUI(ctk.CTkFrame):
         """Handle file selection."""
         self.current_file = file_path
         
+        if not file_path:
+            self.file_info_label.configure(text="")
+            self.btn_compress.configure(state="disabled")
+            self.result_frame.grid_remove()
+            return
+
         from src.core.pdf_compressor import get_file_size
         size = get_file_size(file_path)
         filename = os.path.basename(file_path)

@@ -159,6 +159,9 @@ class MetadataUI(ctk.CTkFrame):
     def load_metadata(self):
         """Load metadata from the PDF."""
         if not self.current_file:
+            self.info_frame.grid_remove()
+            self.edit_scroll.grid_remove()
+            self.btn_frame.grid_remove()
             return
         
         try:

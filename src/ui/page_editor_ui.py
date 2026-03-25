@@ -236,17 +236,21 @@ class PageEditorUI(ctk.CTkFrame):
         
     def load_pdf(self):
         """Load and display PDF pages."""
+        # Clean up existing widgets / state first
+        for widget in self.page_widgets:
+            widget.destroy()
+        self.page_widgets.clear()
+        self.rotations.clear()
+        self.deletions.clear()
+        
         if not self.current_file:
+            # Hide ui elements if cleared
+            self.info_label.grid_remove()
+            self.page_list.grid_remove()
+            self.bottom_bar.grid_remove()
             return
         
         try:
-            # Clear previous
-            for widget in self.page_widgets:
-                widget.destroy()
-            self.page_widgets.clear()
-            self.rotations.clear()
-            self.deletions.clear()
-            
             # Get page info
             from src.core.pdf_page_editor import get_page_count, get_page_info
             

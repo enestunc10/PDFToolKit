@@ -15,7 +15,7 @@ class DropZoneWidget(ctk.CTkFrame):
     """
     
     def __init__(self, parent, accepted_extensions=None, allow_multiple=False, 
-                 file_type_label="PDF dosyaları", on_file_selected=None, on_files_selected=None):
+                 file_type_label="PDF dosyaları", on_file_selected=None, on_files_selected=None, on_clear_selection=None):
         super().__init__(parent, corner_radius=15)
         
         self.accepted_extensions = accepted_extensions or ['.pdf']
@@ -23,6 +23,7 @@ class DropZoneWidget(ctk.CTkFrame):
         self.file_type_label = file_type_label
         self.on_file_selected = on_file_selected
         self.on_files_selected = on_files_selected
+        self.on_clear_selection_callback = on_clear_selection
         self.selected_file_path = ""
         self.selected_files = []
         self._is_drag_over = False
@@ -97,6 +98,48 @@ class DropZoneWidget(ctk.CTkFrame):
         self.icon_label.bind("<Button-1>", lambda e: self.browse_files())
         self.main_text.bind("<Button-1>", lambda e: self.browse_files())
         
+        # --- Compact Mode UI ---
+        self.compact_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.compact_frame.grid_columnconfigure(0, weight=1)
+        
+        self.compact_label = ctk.CTkLabel(
+            self.compact_frame,
+            text="",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color=("green", "#00ff00"),
+            anchor="w"
+        )
+        self.compact_label.grid(row=0, column=0, padx=15, pady=5, sticky="w")
+        
+        self.btn_clear = ctk.CTkButton(
+            self.compact_frame,
+            text="❌ Dosyayı Kapat",
+            width=120,
+            fg_color=("red", "#cc0000"),
+            hover_color=("darkred", "#990000"),
+            command=self.clear_selection
+        )
+        self.btn_clear.grid(row=0, column=1, padx=15, pady=5)
+        
+    def _hide_normal_ui(self):
+        """Hide the large drag-drop UI."""
+        self.icon_label.grid_remove()
+        self.main_text.grid_remove()
+        self.or_label.grid_remove()
+        self.browse_btn.grid_remove()
+        self.hint_label.grid_remove()
+        self.file_label.grid_remove()
+        
+    def _show_normal_ui(self):
+        """Show the large drag-drop UI."""
+        self.compact_frame.grid_remove()
+        self.icon_label.grid()
+        self.main_text.grid()
+        self.or_label.grid()
+        self.browse_btn.grid()
+        self.hint_label.grid()
+        self.file_label.grid()
+        
     def browse_files(self):
         """Open file dialog to browse for files."""
         # Create file type filter
@@ -127,8 +170,13 @@ class DropZoneWidget(ctk.CTkFrame):
     def show_selected_file(self, file_path):
         """Display the selected file name."""
         filename = os.path.basename(file_path)
-        self.file_label.configure(text=f"✅ {filename}")
-        self.icon_label.configure(text="📄")
+        if not self.allow_multiple:
+            self._hide_normal_ui()
+            self.compact_label.configure(text=f"📄 {filename}")
+            self.compact_frame.grid(row=0, column=0, sticky="ew")
+        else:
+            self.file_label.configure(text=f"✅ {filename}")
+            self.icon_label.configure(text="📄")
         
     def show_selected_files(self, file_paths):
         """Display multiple selected files."""
@@ -152,6 +200,18 @@ class DropZoneWidget(ctk.CTkFrame):
         self.selected_files = []
         self.file_label.configure(text="")
         self.icon_label.configure(text="📁")
+        
+        if not self.allow_multiple:
+            self._show_normal_ui()
+            # Try to inform the parent that selection is cleared
+            if self.on_file_selected:
+                try:
+                    self.on_file_selected("")
+                except Exception as e:
+                    print(f"Error clearing selection in parent: {e}")
+            
+        if self.on_clear_selection_callback:
+            self.on_clear_selection_callback()
     
     def setup_drag_drop(self):
         """Setup drag and drop functionality using TkinterDnD2."""

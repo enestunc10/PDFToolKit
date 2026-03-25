@@ -139,6 +139,12 @@ class WatermarkUI(ctk.CTkFrame):
     def on_file_selected(self, file_path):
         """Handle file selection."""
         self.current_file = file_path
+        
+        if not file_path:
+            self.settings_frame.grid_remove()
+            self.btn_apply.configure(state="disabled")
+            return
+            
         self.settings_frame.grid()
         self.btn_apply.configure(state="normal")
         
