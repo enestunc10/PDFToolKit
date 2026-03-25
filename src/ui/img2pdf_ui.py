@@ -5,6 +5,7 @@ Image to PDF UI - CustomTkinter
 import customtkinter as ctk
 from tkinter import filedialog, messagebox
 import os
+import re
 from src.ui.drop_zone_widget import DropZoneWidget
 
 
@@ -82,18 +83,34 @@ class Img2PdfUI(ctk.CTkFrame):
         self.btn_frame.grid(row=4, column=0, sticky="ew")
         
         # Left buttons
+        self.btn_up = ctk.CTkButton(
+            self.btn_frame,
+            text="⬆️ Yukarı",
+            width=90,
+            command=self.move_up
+        )
+        self.btn_up.pack(side="left", padx=(0, 5))
+        
+        self.btn_down = ctk.CTkButton(
+            self.btn_frame,
+            text="⬇️ Aşağı",
+            width=90,
+            command=self.move_down
+        )
+        self.btn_down.pack(side="left", padx=(0, 10))
+
         self.btn_remove = ctk.CTkButton(
             self.btn_frame,
-            text="🗑️ Seçileni Kaldır",
-            width=140,
+            text="🗑️ Kaldır",
+            width=110,
             command=self.remove_selected
         )
         self.btn_remove.pack(side="left", padx=(0, 10))
         
         self.btn_clear = ctk.CTkButton(
             self.btn_frame,
-            text="🧹 Tümünü Temizle",
-            width=140,
+            text="🧹 Temizle",
+            width=110,
             fg_color="gray40",
             hover_color="gray30",
             command=self.clear_all
@@ -120,7 +137,15 @@ class Img2PdfUI(ctk.CTkFrame):
         for path in file_paths:
             if path not in self.file_list_data:
                 self.file_list_data.append(path)
-                self.add_file_item(path)
+                
+        # Dosya isimlerine göre doğal sıralama (doğal sayı ve alfabetik)
+        def natural_sort_key(s):
+            return [int(text) if text.isdigit() else text.lower()
+                    for text in re.split('([0-9]+)', os.path.basename(s))]
+                    
+        self.file_list_data.sort(key=natural_sort_key)
+        self.rebuild_list()
+        self.selected_index = None
         self.drop_zone.clear_selection()
         
     def add_file_item(self, file_path):
@@ -150,9 +175,11 @@ class Img2PdfUI(ctk.CTkFrame):
         )
         name_label.grid(row=0, column=1, padx=5, pady=6, sticky="w")
         
-        # Make clickable
+        # Make clickable and draggable
         for widget in [item_frame, idx_label, name_label]:
-            widget.bind("<Button-1>", lambda e, i=index: self.select_item(i))
+            widget.bind("<ButtonPress-1>", lambda e, i=index: self.on_drag_start(e, i))
+            widget.bind("<B1-Motion>", lambda e, i=index: self.on_drag_motion(e, i))
+            widget.bind("<ButtonRelease-1>", lambda e, i=index: self.on_drag_release(e, i))
         
         self.file_items.append({
             'frame': item_frame,
@@ -171,7 +198,79 @@ class Img2PdfUI(ctk.CTkFrame):
             self.file_items[index]['frame'].configure(
                 fg_color=("gray75", "gray30")
             )
+
+    def on_drag_start(self, event, index):
+        """Sürüklemeye başlama olayını tetikler."""
+        self.drag_start_index = index
+        self.select_item(index)
+        # Sürüklenen öğe için ufak bir renk değişimi efekti (örneğin daha koyu gri)
+        if index < len(self.file_items):
+            self.file_items[index]['frame'].configure(fg_color=("gray60", "gray45"))
+
+    def on_drag_motion(self, event, index):
+        """Fare sürükleme hareketi (ileride görsel veya imleç güncellemesi eklenebilir)."""
+        pass
+
+    def on_drag_release(self, event, index):
+        """Sürükleme bırakıldığında listeyi günceller."""
+        if getattr(self, 'drag_start_index', None) is None:
+            return
             
+        y_release = event.y_root
+        target_index = self.drag_start_index
+        
+        # Farenin bırakıldığı y eksenindeki koordinatın hangi liste elemanının üstüne geldiğini bul
+        for i, item in enumerate(self.file_items):
+            frame = item['frame']
+            try:
+                if frame.winfo_rooty() <= y_release <= (frame.winfo_rooty() + frame.winfo_height()):
+                    target_index = i
+                    break
+            except Exception:
+                pass
+                
+        # Eğer liste sınırları dışına taşırılarak bırakıldıysa ya en başa ya en sona yerleştir
+        if target_index == self.drag_start_index and self.file_items:
+            try:
+                first = self.file_items[0]['frame']
+                last = self.file_items[-1]['frame']
+                if y_release > (last.winfo_rooty() + last.winfo_height()):
+                    target_index = len(self.file_items) - 1
+                elif y_release < first.winfo_rooty():
+                    target_index = 0
+            except Exception:
+                pass
+                
+        if self.drag_start_index != target_index:
+            # Sürüklenen öğeyi asıl veri listesinde ("file_list_data") taşı ve arayüzü tekrar oluştur
+            data = self.file_list_data.pop(self.drag_start_index)
+            self.file_list_data.insert(target_index, data)
+            self.rebuild_list()
+            self.select_item(target_index)
+        else:
+            # Yeri değişmemişse taşıma renk efektini iptal edip normal seçili renge döndür
+            self.select_item(self.drag_start_index)
+            
+        self.drag_start_index = None
+            
+    def move_up(self):
+        """Move the selected file up in the list."""
+        if self.selected_index is not None and self.selected_index > 0:
+            idx = self.selected_index
+            # Swap with the item above
+            self.file_list_data[idx], self.file_list_data[idx-1] = self.file_list_data[idx-1], self.file_list_data[idx]
+            self.rebuild_list()
+            self.select_item(idx - 1)
+            
+    def move_down(self):
+        """Move the selected file down in the list."""
+        if self.selected_index is not None and self.selected_index < len(self.file_list_data) - 1:
+            idx = self.selected_index
+            # Swap with the item below
+            self.file_list_data[idx], self.file_list_data[idx+1] = self.file_list_data[idx+1], self.file_list_data[idx]
+            self.rebuild_list()
+            self.select_item(idx + 1)
+
     def remove_selected(self):
         """Remove the selected file."""
         if self.selected_index is not None and self.selected_index < len(self.file_items):
