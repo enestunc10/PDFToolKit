@@ -33,11 +33,11 @@ class MainWindow(TkinterDnD.Tk):
         # Navigation items
         self.nav_items = [
             ("📄 Merge PDF", "merge"),
-            ("✂️ Split PDF", "split"),
+            ("✂ Split PDF", "split"),
             ("🔍 OCR", "ocr"),
             ("📊 Table Extraction", "table"),
             ("📝 AI Summary", "summary"),
-            ("🖼️ Image to PDF", "img2pdf"),
+            ("🖼 Image to PDF", "img2pdf"),
             ("📉 Compress PDF", "compress"),
             ("💧 Watermark", "watermark"),
             ("🔒 Lock PDF", "lock"),
