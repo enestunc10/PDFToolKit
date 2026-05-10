@@ -1,5 +1,8 @@
 from PyPDF2 import PdfReader, PdfWriter
 import os
+import logging
+
+logger = logging.getLogger(__name__)
 
 def parse_range(range_str, max_pages):
     """
@@ -64,5 +67,5 @@ def split_pdf(input_path, mode, output_param):
                     
         return True
     except Exception as e:
-        print(f"Error splitting PDF: {e}")
+        logger.error(f"Error splitting PDF: {e}", exc_info=True)
         return False

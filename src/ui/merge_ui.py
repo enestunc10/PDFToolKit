@@ -6,6 +6,7 @@ import customtkinter as ctk
 from tkinter import filedialog, messagebox
 import os
 from src.ui.drop_zone_widget import DropZoneWidget
+from src.utils.translations import _, get_translator
 
 
 class MergeUI(ctk.CTkFrame):
@@ -15,6 +16,7 @@ class MergeUI(ctk.CTkFrame):
         super().__init__(parent, fg_color="transparent")
         self.file_list_data = []
         self.setup_ui()
+        get_translator().subscribe(self.update_texts)
         
     def setup_ui(self):
         """Setup the merge UI."""
@@ -25,7 +27,7 @@ class MergeUI(ctk.CTkFrame):
         # Header
         self.header = ctk.CTkLabel(
             self,
-            text="📄 Merge PDFs",
+            text=_("merge_title"),
             font=ctk.CTkFont(size=28, weight="bold")
         )
         self.header.grid(row=0, column=0, pady=(0, 20), sticky="w")
@@ -35,7 +37,7 @@ class MergeUI(ctk.CTkFrame):
             self,
             accepted_extensions=['.pdf'],
             allow_multiple=True,
-            file_type_label="PDF dosyaları (.pdf)",
+            file_type_label=_("pdf_files"),
             on_files_selected=self.on_files_selected
         )
         self.drop_zone.grid(row=1, column=0, sticky="ew", pady=(0, 15))
@@ -49,7 +51,7 @@ class MergeUI(ctk.CTkFrame):
         # List header
         self.list_header = ctk.CTkLabel(
             self.list_frame,
-            text="Seçilen Dosyalar:",
+            text=_("merge_selected_files"),
             font=ctk.CTkFont(size=14, weight="bold")
         )
         self.list_header.grid(row=0, column=0, padx=15, pady=(15, 10), sticky="w")
@@ -66,7 +68,7 @@ class MergeUI(ctk.CTkFrame):
         # Left buttons
         self.btn_remove = ctk.CTkButton(
             self.btn_frame,
-            text="🗑️ Seçileni Kaldır",
+            text=_("merge_remove_selected"),
             width=140,
             command=self.remove_selected
         )
@@ -74,7 +76,7 @@ class MergeUI(ctk.CTkFrame):
         
         self.btn_clear = ctk.CTkButton(
             self.btn_frame,
-            text="🧹 Tümünü Temizle",
+            text=_("merge_clear_all"),
             width=140,
             fg_color="gray40",
             hover_color="gray30",
@@ -85,7 +87,7 @@ class MergeUI(ctk.CTkFrame):
         # Merge button (right)
         self.btn_merge = ctk.CTkButton(
             self.btn_frame,
-            text="📄 PDF'leri Birleştir",
+            text=_("merge_btn"),
             width=180,
             height=40,
             font=ctk.CTkFont(size=14, weight="bold"),
@@ -96,6 +98,14 @@ class MergeUI(ctk.CTkFrame):
         # File item widgets storage
         self.file_items = []
         self.selected_index = None
+
+    def update_texts(self):
+        """Update texts when language changes."""
+        self.header.configure(text=_("merge_title"))
+        self.list_header.configure(text=_("merge_selected_files"))
+        self.btn_remove.configure(text=_("merge_remove_selected"))
+        self.btn_clear.configure(text=_("merge_clear_all"))
+        self.btn_merge.configure(text=_("merge_btn"))
         
     def on_files_selected(self, file_paths):
         """Handle files selected from drop zone."""
@@ -186,12 +196,12 @@ class MergeUI(ctk.CTkFrame):
     def start_merge(self):
         """Start the merge process."""
         if len(self.file_list_data) < 2:
-            messagebox.showwarning("Uyarı", "Birleştirmek için en az 2 dosya seçmelisiniz.")
+            messagebox.showwarning(_("warning"), _("merge_warning_min2"))
             return
         
         # Get save path
         save_path = filedialog.asksaveasfilename(
-            title="Birleştirilmiş PDF'i Kaydet",
+            title=_("merge_save_title"),
             defaultextension=".pdf",
             filetypes=[("PDF Files", "*.pdf")]
         )
@@ -202,9 +212,9 @@ class MergeUI(ctk.CTkFrame):
                 success = merge_pdfs(self.file_list_data, save_path)
                 
                 if success:
-                    messagebox.showinfo("Başarılı", f"PDF'ler başarıyla birleştirildi!\n\nKaydedilen: {save_path}")
+                    messagebox.showinfo(_("success"), _("merge_success").format(save_path))
                     self.clear_all()
                 else:
-                    messagebox.showerror("Hata", "PDF birleştirme işlemi başarısız oldu.")
+                    messagebox.showerror(_("error"), _("merge_failed"))
             except Exception as e:
-                messagebox.showerror("Hata", f"Bir hata oluştu:\n{str(e)}")
+                messagebox.showerror(_("error"), _("error_occurred").format(str(e)))

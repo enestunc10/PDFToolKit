@@ -5,6 +5,7 @@ Unlock PDF UI - CustomTkinter
 import customtkinter as ctk
 from tkinter import messagebox
 from src.ui.drop_zone_widget import DropZoneWidget
+from src.utils.translations import _, get_translator
 
 
 class UnlockUI(ctk.CTkFrame):
@@ -14,6 +15,7 @@ class UnlockUI(ctk.CTkFrame):
         super().__init__(parent, fg_color="transparent")
         self.worker = None
         self.setup_ui()
+        get_translator().subscribe(self.update_texts)
         
     def setup_ui(self):
         """Setup the unlock UI."""
@@ -22,7 +24,7 @@ class UnlockUI(ctk.CTkFrame):
         # Header
         self.header = ctk.CTkLabel(
             self,
-            text="🔓 Unlock PDF (Remove Password)",
+            text=_("unlock_title"),
             font=ctk.CTkFont(size=28, weight="bold")
         )
         self.header.grid(row=0, column=0, pady=(0, 20), sticky="w")
@@ -32,7 +34,7 @@ class UnlockUI(ctk.CTkFrame):
             self,
             accepted_extensions=['.pdf'],
             allow_multiple=False,
-            file_type_label="Kilitli PDF (.pdf)",
+            file_type_label=_("unlock_file_type"),
             on_file_selected=self.on_file_selected
         )
         self.drop_zone.grid(row=1, column=0, sticky="ew", pady=(0, 20))
@@ -45,7 +47,7 @@ class UnlockUI(ctk.CTkFrame):
         # Password label
         self.pass_label = ctk.CTkLabel(
             self.pass_frame,
-            text="Mevcut Şifre:",
+            text=_("unlock_current_password"),
             font=ctk.CTkFont(size=14)
         )
         self.pass_label.grid(row=0, column=0, padx=(20, 10), pady=20)
@@ -53,7 +55,7 @@ class UnlockUI(ctk.CTkFrame):
         # Password entry
         self.pass_input = ctk.CTkEntry(
             self.pass_frame,
-            placeholder_text="Mevcut şifreyi girin...",
+            placeholder_text=_("unlock_password_placeholder"),
             show="●",
             width=300
         )
@@ -63,7 +65,7 @@ class UnlockUI(ctk.CTkFrame):
         self.show_pass_var = ctk.BooleanVar(value=False)
         self.show_pass_cb = ctk.CTkCheckBox(
             self.pass_frame,
-            text="Şifreyi Göster",
+            text=_("unlock_show_password"),
             variable=self.show_pass_var,
             command=self.toggle_password_visibility
         )
@@ -72,13 +74,21 @@ class UnlockUI(ctk.CTkFrame):
         # Unlock button
         self.btn_unlock = ctk.CTkButton(
             self,
-            text="🔓 PDF Kilidini Aç",
+            text=_("unlock_btn"),
             width=200,
             height=45,
             font=ctk.CTkFont(size=15, weight="bold"),
             command=self.start_unlock
         )
         self.btn_unlock.grid(row=3, column=0, pady=20)
+
+    def update_texts(self):
+        """Update texts when language changes."""
+        self.header.configure(text=_("unlock_title"))
+        self.pass_label.configure(text=_("unlock_current_password"))
+        self.pass_input.configure(placeholder_text=_("unlock_password_placeholder"))
+        self.show_pass_cb.configure(text=_("unlock_show_password"))
+        self.btn_unlock.configure(text=_("unlock_btn"))
         
     def on_file_selected(self, file_path):
         """Handle file selection."""
@@ -97,15 +107,15 @@ class UnlockUI(ctk.CTkFrame):
         password = self.pass_input.get()
         
         if not input_path:
-            messagebox.showwarning("Uyarı", "Lütfen önce bir dosya seçin.")
+            messagebox.showwarning(_("warning"), _("select_file_first"))
             return
         
         if not password:
-            messagebox.showwarning("Uyarı", "Lütfen mevcut şifreyi girin.")
+            messagebox.showwarning(_("warning"), _("unlock_enter_password"))
             return
         
         # Update UI
-        self.btn_unlock.configure(state="disabled", text="İşleniyor...")
+        self.btn_unlock.configure(state="disabled", text=_("processing"))
         self.update()
         
         # Run in background
@@ -122,11 +132,11 @@ class UnlockUI(ctk.CTkFrame):
         
     def handle_success(self, output_path):
         """Handle successful unlock."""
-        self.btn_unlock.configure(state="normal", text="🔓 PDF Kilidini Aç")
+        self.btn_unlock.configure(state="normal", text=_("unlock_btn"))
         self.pass_input.delete(0, "end")
-        messagebox.showinfo("Başarılı", f"PDF kilidi kaldırıldı!\n\nKaydedilen: {output_path}")
+        messagebox.showinfo(_("success"), _("unlock_success").format(output_path))
         
     def handle_error(self, error_msg):
         """Handle unlock error."""
-        self.btn_unlock.configure(state="normal", text="🔓 PDF Kilidini Aç")
-        messagebox.showerror("Hata", f"Bir hata oluştu:\n{error_msg}")
+        self.btn_unlock.configure(state="normal", text=_("unlock_btn"))
+        messagebox.showerror(_("error"), _("error_occurred").format(error_msg))

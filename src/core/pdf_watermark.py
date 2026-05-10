@@ -14,6 +14,9 @@ import os
 import tempfile
 import io
 import math
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 def register_fonts():
@@ -33,8 +36,8 @@ def register_fonts():
                 pdfmetrics.registerFont(TTFont(font_name, font_path))
                 font_registered = font_name
                 break
-            except:
-                pass
+            except Exception as e:
+                logger.debug(f"Font registration skipped ({font_name}): {e}")
     
     return font_registered or "DejaVuSans"
 
@@ -142,7 +145,7 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
             c.restoreState()
             
         except Exception as e:
-            print(f"Image watermark error: {e}")
+            logger.error(f"Image watermark error: {e}")
     
     c.save()
     buffer.seek(0)

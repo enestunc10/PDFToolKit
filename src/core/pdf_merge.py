@@ -1,4 +1,7 @@
 from PyPDF2 import PdfWriter, PdfReader
+import logging
+
+logger = logging.getLogger(__name__)
 
 def merge_pdfs(file_list, output_path):
     """
@@ -21,5 +24,5 @@ def merge_pdfs(file_list, output_path):
         merger.close()
         return True
     except Exception as e:
-        print(f"Error merging PDFs: {e}")
+        logger.error(f"Error merging PDFs: {e}", exc_info=True)
         return False

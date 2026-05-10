@@ -5,6 +5,7 @@ Table Extraction UI - CustomTkinter
 import customtkinter as ctk
 from tkinter import filedialog, messagebox
 from src.ui.drop_zone_widget import DropZoneWidget
+from src.utils.translations import _, get_translator
 
 
 class TableUI(ctk.CTkFrame):
@@ -14,6 +15,7 @@ class TableUI(ctk.CTkFrame):
         super().__init__(parent, fg_color="transparent")
         self.worker = None
         self.setup_ui()
+        get_translator().subscribe(self.update_texts)
         
     def setup_ui(self):
         """Setup the table extraction UI."""
@@ -22,7 +24,7 @@ class TableUI(ctk.CTkFrame):
         # Header
         self.header = ctk.CTkLabel(
             self,
-            text="📊 Table Extraction (to Excel)",
+            text=_("table_title"),
             font=ctk.CTkFont(size=28, weight="bold")
         )
         self.header.grid(row=0, column=0, pady=(0, 20), sticky="w")
@@ -32,7 +34,7 @@ class TableUI(ctk.CTkFrame):
             self,
             accepted_extensions=['.pdf'],
             allow_multiple=False,
-            file_type_label="PDF dosyaları (.pdf)",
+            file_type_label=_("pdf_files"),
             on_file_selected=self.on_file_selected
         )
         self.drop_zone.grid(row=1, column=0, sticky="ew", pady=(0, 20))
@@ -44,14 +46,14 @@ class TableUI(ctk.CTkFrame):
         # Page selection
         self.page_label = ctk.CTkLabel(
             self.options_frame,
-            text="Sayfalar:",
+            text=_("table_pages"),
             font=ctk.CTkFont(size=14)
         )
         self.page_label.grid(row=0, column=0, padx=(20, 10), pady=15)
         
         self.page_input = ctk.CTkEntry(
             self.options_frame,
-            placeholder_text="örn: 1, 3-5, all",
+            placeholder_text=_("table_pages_placeholder"),
             width=200
         )
         self.page_input.insert(0, "all")
@@ -60,7 +62,7 @@ class TableUI(ctk.CTkFrame):
         # Extract button
         self.btn_extract = ctk.CTkButton(
             self,
-            text="📊 Tabloları Çıkar",
+            text=_("table_extract_btn"),
             width=200,
             height=45,
             font=ctk.CTkFont(size=15, weight="bold"),
@@ -76,6 +78,13 @@ class TableUI(ctk.CTkFrame):
             text_color="gray"
         )
         self.status_label.grid(row=4, column=0, pady=10)
+
+    def update_texts(self):
+        """Update texts when language changes."""
+        self.header.configure(text=_("table_title"))
+        self.page_label.configure(text=_("table_pages"))
+        self.page_input.configure(placeholder_text=_("table_pages_placeholder"))
+        self.btn_extract.configure(text=_("table_extract_btn"))
         
     def on_file_selected(self, file_path):
         """Handle file selection."""
@@ -86,7 +95,7 @@ class TableUI(ctk.CTkFrame):
         input_path = self.drop_zone.get_selected_file()
         
         if not input_path:
-            messagebox.showwarning("Uyarı", "Lütfen önce bir dosya seçin.")
+            messagebox.showwarning(_("warning"), _("select_file_first"))
             return
         
         pages = self.page_input.get().strip()
@@ -94,12 +103,12 @@ class TableUI(ctk.CTkFrame):
             pages = "all"
         
         # Get output directory
-        output_dir = filedialog.askdirectory(title="Çıktı Klasörünü Seçin")
+        output_dir = filedialog.askdirectory(title=_("table_output_folder"))
         
         if output_dir:
             # Update UI
-            self.btn_extract.configure(state="disabled", text="Çıkarılıyor...")
-            self.status_label.configure(text="Tablolar çıkarılıyor, lütfen bekleyin...")
+            self.btn_extract.configure(state="disabled", text=_("table_extracting"))
+            self.status_label.configure(text=_("table_in_progress"))
             self.update()
             
             # Run extraction in background
@@ -116,16 +125,16 @@ class TableUI(ctk.CTkFrame):
             
     def handle_success(self, count):
         """Handle successful extraction."""
-        self.btn_extract.configure(state="normal", text="📊 Tabloları Çıkar")
+        self.btn_extract.configure(state="normal", text=_("table_extract_btn"))
         self.status_label.configure(text="")
         
         if count > 0:
-            messagebox.showinfo("Başarılı", f"{count} tablo başarıyla çıkarıldı!")
+            messagebox.showinfo(_("success"), _("table_success").format(count))
         else:
-            messagebox.showinfo("Bilgi", "PDF'de tablo bulunamadı.")
+            messagebox.showinfo(_("info"), _("table_no_tables"))
             
     def handle_error(self, error_msg):
         """Handle extraction error."""
-        self.btn_extract.configure(state="normal", text="📊 Tabloları Çıkar")
+        self.btn_extract.configure(state="normal", text=_("table_extract_btn"))
         self.status_label.configure(text="")
-        messagebox.showerror("Hata", f"Bir hata oluştu:\n{error_msg}")
+        messagebox.showerror(_("error"), _("error_occurred").format(error_msg))

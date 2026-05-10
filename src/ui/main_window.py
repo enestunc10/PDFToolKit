@@ -6,7 +6,7 @@ With TkinterDnD2 for drag-and-drop support
 
 import customtkinter as ctk
 from tkinterdnd2 import TkinterDnD
-
+from src.utils.translations import _, get_translator
 
 class MainWindow(TkinterDnD.Tk):
     """Main application window with sidebar navigation and drag-drop support."""
@@ -23,31 +23,34 @@ class MainWindow(TkinterDnD.Tk):
         self.geometry("1200x800")
         self.minsize(1000, 700)
         
-        # Set dark background
-        self.configure(bg='#1a1a1a')
+        # Create a background frame to handle CustomTkinter themes natively
+        self.bg_frame = ctk.CTkFrame(self, corner_radius=0, fg_color=("#ebebeb", "#1a1a1a"))
+        self.bg_frame.pack(fill="both", expand=True)
         
-        # Configure grid
-        self.grid_columnconfigure(1, weight=1)
-        self.grid_rowconfigure(0, weight=1)
+        # Configure grid for bg_frame
+        self.bg_frame.grid_columnconfigure(1, weight=1)
+        self.bg_frame.grid_rowconfigure(0, weight=1)
         
         # Navigation items
         self.nav_items = [
-            ("📄 Merge PDF", "merge"),
-            ("✂ Split PDF", "split"),
-            ("🔍 OCR", "ocr"),
-            ("📊 Table Extraction", "table"),
-            ("📝 AI Summary", "summary"),
-            ("🖼 Image to PDF", "img2pdf"),
-            ("📉 Compress PDF", "compress"),
-            ("💧 Watermark", "watermark"),
-            ("🔒 Lock PDF", "lock"),
-            ("🔓 Unlock PDF", "unlock"),
-            ("📋 Metadata", "metadata"),
-            ("📑 Page Editor", "page_editor"),
+            ("nav_merge", "merge"),
+            ("nav_split", "split"),
+            ("nav_table", "table"),
+            ("nav_summary", "summary"),
+            ("nav_img2pdf", "img2pdf"),
+            ("nav_compress", "compress"),
+            ("nav_watermark", "watermark"),
+            ("nav_lock", "lock"),
+            ("nav_unlock", "unlock"),
+            ("nav_metadata", "metadata"),
+            ("nav_page_editor", "page_editor"),
         ]
         
         # Create sidebar
         self.create_sidebar()
+        
+        # Subscribe to language changes
+        get_translator().subscribe(self.update_texts)
         
         # Create content area
         self.create_content_area()
@@ -62,7 +65,7 @@ class MainWindow(TkinterDnD.Tk):
     def create_sidebar(self):
         """Create the sidebar with navigation."""
         # Sidebar frame
-        self.sidebar = ctk.CTkFrame(self, width=260, corner_radius=0)
+        self.sidebar = ctk.CTkFrame(self.bg_frame, width=260, corner_radius=0)
         self.sidebar.grid(row=0, column=0, sticky="nsew")
         self.sidebar.grid_rowconfigure(len(self.nav_items) + 2, weight=1)
         
@@ -76,10 +79,10 @@ class MainWindow(TkinterDnD.Tk):
         
         # Navigation buttons
         self.nav_buttons = {}
-        for i, (label, key) in enumerate(self.nav_items):
+        for i, (label_key, key) in enumerate(self.nav_items):
             btn = ctk.CTkButton(
                 self.sidebar,
-                text=label,
+                text=_(label_key),
                 font=ctk.CTkFont(size=14),
                 height=45,
                 anchor="w",
@@ -90,22 +93,50 @@ class MainWindow(TkinterDnD.Tk):
                 command=lambda k=key: self.switch_page(k)
             )
             btn.grid(row=i + 1, column=0, padx=15, pady=4, sticky="ew")
-            self.nav_buttons[key] = btn
+            self.nav_buttons[key] = (btn, label_key)
         
-        # Theme toggle button at bottom
-        self.theme_btn = ctk.CTkButton(
-            self.sidebar,
-            text="🌓 Toggle Theme",
-            font=ctk.CTkFont(size=13),
-            height=40,
-            corner_radius=8,
-            command=self.toggle_theme
+        # Settings Container at bottom
+        self.settings_frame = ctk.CTkFrame(self.sidebar, fg_color="transparent")
+        self.settings_frame.grid(row=len(self.nav_items) + 2, column=0, padx=20, pady=20, sticky="sew")
+        self.settings_frame.grid_columnconfigure(0, weight=1)
+        self.settings_frame.grid_columnconfigure(1, weight=1)
+
+        # Language Switcher (Segmented Button for cleaner look)
+        self.lang_var = ctk.StringVar(value="TR" if get_translator().current_lang == "tr" else "EN")
+        self.lang_switch = ctk.CTkSegmentedButton(
+            self.settings_frame,
+            values=["TR", "EN"],
+            variable=self.lang_var,
+            command=self.change_language,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            height=32
         )
-        self.theme_btn.grid(row=len(self.nav_items) + 2, column=0, padx=20, pady=20, sticky="sew")
+        self.lang_switch.grid(row=0, column=0, padx=(0, 5), sticky="ew")
+
+        # Theme toggle button
+        self.theme_btn = ctk.CTkButton(
+            self.settings_frame,
+            text="🌓",
+            width=32,
+            height=32,
+            corner_radius=8,
+            command=self.toggle_theme,
+            font=ctk.CTkFont(size=16)
+        )
+        self.theme_btn.grid(row=0, column=1, padx=(5, 0), sticky="ew")
+
+    def change_language(self, choice):
+        lang = "tr" if choice == "TR" else "en"
+        get_translator().set_language(lang)
+
+    def update_texts(self):
+        """Update texts when language changes."""
+        for key, (btn, label_key) in self.nav_buttons.items():
+            btn.configure(text=_(label_key))
         
     def create_content_area(self):
         """Create the main content area."""
-        self.content_frame = ctk.CTkFrame(self, corner_radius=0, fg_color="transparent")
+        self.content_frame = ctk.CTkFrame(self.bg_frame, corner_radius=0, fg_color="transparent")
         self.content_frame.grid(row=0, column=1, sticky="nsew", padx=20, pady=20)
         self.content_frame.grid_columnconfigure(0, weight=1)
         self.content_frame.grid_rowconfigure(0, weight=1)
@@ -113,7 +144,7 @@ class MainWindow(TkinterDnD.Tk):
     def switch_page(self, page_key):
         """Switch to a different page."""
         # Update button states
-        for key, btn in self.nav_buttons.items():
+        for key, (btn, label_key) in self.nav_buttons.items():
             if key == page_key:
                 btn.configure(fg_color=("gray75", "gray25"))
             else:
@@ -139,9 +170,6 @@ class MainWindow(TkinterDnD.Tk):
         elif page_key == "split":
             from src.ui.split_ui import SplitUI
             return SplitUI(self.content_frame)
-        elif page_key == "ocr":
-            from src.ui.ocr_ui import OcrUI
-            return OcrUI(self.content_frame)
         elif page_key == "table":
             from src.ui.table_ui import TableUI
             return TableUI(self.content_frame)

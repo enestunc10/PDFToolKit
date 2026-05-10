@@ -1,5 +1,8 @@
 from PIL import Image
 import os
+import logging
+
+logger = logging.getLogger(__name__)
 
 def convert_images_to_pdf(file_list, page_size, output_path):
     """
@@ -34,5 +37,5 @@ def convert_images_to_pdf(file_list, page_size, output_path):
             return True
         return False
     except Exception as e:
-        print(f"Img2PDF Error: {e}")
+        logger.error(f"Img2PDF error: {e}", exc_info=True)
         return False

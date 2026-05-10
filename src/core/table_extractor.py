@@ -6,6 +6,9 @@ Uses pdfplumber (MIT License) - No Ghostscript dependency required.
 import pdfplumber
 import pandas as pd
 import os
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 def parse_page_range(pages_str, total_pages):
@@ -139,5 +142,5 @@ def extract_tables(input_path, pages, output_dir):
         return 0
         
     except Exception as e:
-        print(f"Table Extraction Error: {e}")
+        logger.error(f"Table extraction error: {e}", exc_info=True)
         raise Exception(f"Tablo çıkarma hatası: {str(e)}")

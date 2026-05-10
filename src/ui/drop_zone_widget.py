@@ -6,6 +6,7 @@ Provides a drag-and-drop area for file selection
 import customtkinter as ctk
 from tkinter import filedialog
 import os
+from src.utils.translations import _, get_translator
 
 
 class DropZoneWidget(ctk.CTkFrame):
@@ -33,6 +34,9 @@ class DropZoneWidget(ctk.CTkFrame):
         # Setup drag-drop after UI is ready
         self.after(100, self.setup_drag_drop)
         
+        # Subscribe to language changes
+        get_translator().subscribe(self.update_texts)
+        
     def setup_ui(self):
         """Setup the drop zone UI."""
         # Configure grid
@@ -49,7 +53,7 @@ class DropZoneWidget(ctk.CTkFrame):
         # Main text
         self.main_text = ctk.CTkLabel(
             self,
-            text="Dosyayı sürükleyip bırakın",
+            text=_("dz_drag_drop"),
             font=ctk.CTkFont(size=16, weight="bold")
         )
         self.main_text.grid(row=1, column=0, pady=(0, 5))
@@ -57,7 +61,7 @@ class DropZoneWidget(ctk.CTkFrame):
         # Or text
         self.or_label = ctk.CTkLabel(
             self,
-            text="veya tıklayın / gözat",
+            text=_("dz_or_click"),
             font=ctk.CTkFont(size=12),
             text_color="gray"
         )
@@ -66,7 +70,7 @@ class DropZoneWidget(ctk.CTkFrame):
         # Browse button
         self.browse_btn = ctk.CTkButton(
             self,
-            text="Gözat",
+            text=_("dz_browse"),
             font=ctk.CTkFont(size=14, weight="bold"),
             width=150,
             height=40,
@@ -77,7 +81,7 @@ class DropZoneWidget(ctk.CTkFrame):
         # Hint text
         self.hint_label = ctk.CTkLabel(
             self,
-            text=f"Kabul edilen: {self.file_type_label}",
+            text=_("dz_accepted").format(self.file_type_label),
             font=ctk.CTkFont(size=11),
             text_color="gray"
         )
@@ -113,13 +117,23 @@ class DropZoneWidget(ctk.CTkFrame):
         
         self.btn_clear = ctk.CTkButton(
             self.compact_frame,
-            text="❌ Dosyayı Kapat",
+            text=_("dz_close_file"),
             width=120,
             fg_color=("red", "#cc0000"),
             hover_color=("darkred", "#990000"),
             command=self.clear_selection
         )
         self.btn_clear.grid(row=0, column=1, padx=15, pady=5)
+        
+    def update_texts(self):
+        """Update texts when language changes."""
+        # Only update if in normal (non-compact) mode
+        if not self.selected_file_path and not self.selected_files:
+            self.main_text.configure(text=_("dz_drag_drop"))
+        self.or_label.configure(text=_("dz_or_click"))
+        self.browse_btn.configure(text=_("dz_browse"))
+        self.hint_label.configure(text=_("dz_accepted").format(self.file_type_label))
+        self.btn_clear.configure(text=_("dz_close_file"))
         
     def _hide_normal_ui(self):
         """Hide the large drag-drop UI."""
@@ -148,7 +162,7 @@ class DropZoneWidget(ctk.CTkFrame):
         
         if self.allow_multiple:
             files = filedialog.askopenfilenames(
-                title="Dosya Seç",
+                title=_("dz_select_file"),
                 filetypes=filetypes
             )
             if files:
@@ -158,7 +172,7 @@ class DropZoneWidget(ctk.CTkFrame):
                     self.on_files_selected(self.selected_files)
         else:
             file_path = filedialog.askopenfilename(
-                title="Dosya Seç",
+                title=_("dz_select_file"),
                 filetypes=filetypes
             )
             if file_path:
@@ -183,7 +197,7 @@ class DropZoneWidget(ctk.CTkFrame):
         if len(file_paths) == 1:
             self.show_selected_file(file_paths[0])
         else:
-            self.file_label.configure(text=f"✅ {len(file_paths)} dosya seçildi")
+            self.file_label.configure(text=f"✅ " + _("dz_files_selected").format(len(file_paths)))
             self.icon_label.configure(text="📄")
     
     def get_selected_file(self):
@@ -230,7 +244,7 @@ class DropZoneWidget(ctk.CTkFrame):
         self._is_drag_over = True
         self.configure(border_width=3, border_color=("#00aaff", "#00aaff"))
         self.icon_label.configure(text="📥")
-        self.main_text.configure(text="Dosyayı bırakın!")
+        self.main_text.configure(text=_("dz_drop_here"))
         return event.action
     
     def _on_drag_leave(self, event):
@@ -238,7 +252,7 @@ class DropZoneWidget(ctk.CTkFrame):
         self._is_drag_over = False
         self.configure(border_width=0)
         self.icon_label.configure(text="📁")
-        self.main_text.configure(text="Dosyayı sürükleyip bırakın")
+        self.main_text.configure(text=_("dz_drag_drop"))
         return event.action
     
     def _on_drop(self, event):
@@ -246,7 +260,7 @@ class DropZoneWidget(ctk.CTkFrame):
         self._is_drag_over = False
         self.configure(border_width=0)
         self.icon_label.configure(text="📁")
-        self.main_text.configure(text="Dosyayı sürükleyip bırakın")
+        self.main_text.configure(text=_("dz_drag_drop"))
         
         # Parse dropped files
         dropped_data = event.data
@@ -260,7 +274,7 @@ class DropZoneWidget(ctk.CTkFrame):
         
         if not valid_files:
             self.file_label.configure(
-                text="⚠️ Geçersiz dosya türü!",
+                text=_("dz_invalid_type"),
                 text_color=("red", "#ff6666")
             )
             self.after(2000, lambda: self.file_label.configure(

@@ -5,6 +5,9 @@ from sumy.nlp.stemmers import Stemmer
 from sumy.utils import get_stop_words
 from PyPDF2 import PdfReader
 import nltk
+import logging
+
+logger = logging.getLogger(__name__)
 
 def ensure_nltk_data():
     """
@@ -13,7 +16,7 @@ def ensure_nltk_data():
     try:
         nltk.data.find('tokenizers/punkt')
     except LookupError:
-        print("Downloading NLTK 'punkt' data...")
+        logger.info("Downloading NLTK 'punkt' data...")
         nltk.download('punkt')
         
     try:
@@ -22,8 +25,8 @@ def ensure_nltk_data():
         # Newer versions of NLTK/sumy might need this
         try:
             nltk.download('punkt_tab')
-        except:
-            pass # Ignore if not available/needed
+        except Exception as e:
+            logger.debug(f"punkt_tab download skipped: {e}")
 
 def extract_text_from_pdf(pdf_path):
     try:
@@ -35,7 +38,7 @@ def extract_text_from_pdf(pdf_path):
                 text += extracted + "\n"
         return text
     except Exception as e:
-        print(f"Text Extraction Error: {e}")
+        logger.error(f"Text extraction error: {e}")
         return ""
 
 def summarize_pdf(input_path, length_mode="medium", language="english"):

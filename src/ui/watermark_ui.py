@@ -6,6 +6,7 @@ import customtkinter as ctk
 from tkinter import filedialog, messagebox, colorchooser
 import os
 from src.ui.drop_zone_widget import DropZoneWidget
+from src.utils.translations import _, get_translator
 
 
 class WatermarkUI(ctk.CTkFrame):
@@ -18,6 +19,7 @@ class WatermarkUI(ctk.CTkFrame):
         self.selected_image_path = None
         self.worker = None
         self.setup_ui()
+        get_translator().subscribe(self.update_texts)
         
     def setup_ui(self):
         """Setup the watermark UI."""
@@ -26,7 +28,7 @@ class WatermarkUI(ctk.CTkFrame):
         # Header
         self.header = ctk.CTkLabel(
             self,
-            text="💧 PDF Filigran Ekle",
+            text=_("wm_title"),
             font=ctk.CTkFont(size=28, weight="bold")
         )
         self.header.grid(row=0, column=0, pady=(0, 20), sticky="w")
@@ -36,7 +38,7 @@ class WatermarkUI(ctk.CTkFrame):
             self,
             accepted_extensions=['.pdf'],
             allow_multiple=False,
-            file_type_label="PDF dosyaları (.pdf)",
+            file_type_label=_("pdf_files"),
             on_file_selected=self.on_file_selected
         )
         self.drop_zone.grid(row=1, column=0, sticky="ew", pady=(0, 20))
@@ -51,26 +53,24 @@ class WatermarkUI(ctk.CTkFrame):
         self.tabview.grid(row=0, column=0, columnspan=2, sticky="ew", padx=15, pady=15)
         
         # Text Watermark Tab
-        tab_text = self.tabview.add("Metin Filigranı")
+        self._text_tab_name = _("wm_text_tab")
+        tab_text = self.tabview.add(self._text_tab_name)
         tab_text.grid_columnconfigure(1, weight=1)
         
-        ctk.CTkLabel(tab_text, text="Filigran Metni:", font=ctk.CTkFont(size=13)).grid(
-            row=0, column=0, padx=10, pady=10, sticky="w"
-        )
-        self.text_input = ctk.CTkEntry(tab_text, placeholder_text="GİZLİ", width=250)
-        self.text_input.insert(0, "GİZLİ")
+        self.wm_text_label = ctk.CTkLabel(tab_text, text=_("wm_text_label"), font=ctk.CTkFont(size=13))
+        self.wm_text_label.grid(row=0, column=0, padx=10, pady=10, sticky="w")
+        self.text_input = ctk.CTkEntry(tab_text, placeholder_text=_("wm_default_text"), width=250)
+        self.text_input.insert(0, _("wm_default_text"))
         self.text_input.grid(row=0, column=1, padx=10, pady=10, sticky="w")
         
-        ctk.CTkLabel(tab_text, text="Yazı Boyutu:", font=ctk.CTkFont(size=13)).grid(
-            row=1, column=0, padx=10, pady=10, sticky="w"
-        )
+        self.wm_font_label = ctk.CTkLabel(tab_text, text=_("wm_font_size"), font=ctk.CTkFont(size=13))
+        self.wm_font_label.grid(row=1, column=0, padx=10, pady=10, sticky="w")
         self.font_size = ctk.CTkEntry(tab_text, width=80)
         self.font_size.insert(0, "50")
         self.font_size.grid(row=1, column=1, padx=10, pady=10, sticky="w")
         
-        ctk.CTkLabel(tab_text, text="Renk:", font=ctk.CTkFont(size=13)).grid(
-            row=2, column=0, padx=10, pady=10, sticky="w"
-        )
+        self.wm_color_label = ctk.CTkLabel(tab_text, text=_("wm_color"), font=ctk.CTkFont(size=13))
+        self.wm_color_label.grid(row=2, column=0, padx=10, pady=10, sticky="w")
         self.btn_color = ctk.CTkButton(
             tab_text,
             text="",
@@ -83,12 +83,13 @@ class WatermarkUI(ctk.CTkFrame):
         self.btn_color.grid(row=2, column=1, padx=10, pady=10, sticky="w")
         
         # Image Watermark Tab
-        tab_image = self.tabview.add("Resim Filigranı")
+        self._image_tab_name = _("wm_image_tab")
+        tab_image = self.tabview.add(self._image_tab_name)
         tab_image.grid_columnconfigure(1, weight=1)
         
         self.btn_select_image = ctk.CTkButton(
             tab_image,
-            text="📁 Resim Seç...",
+            text=_("wm_select_image"),
             width=150,
             command=self.select_image
         )
@@ -96,7 +97,7 @@ class WatermarkUI(ctk.CTkFrame):
         
         self.image_path_label = ctk.CTkLabel(
             tab_image,
-            text="Resim seçilmedi",
+            text=_("wm_no_image"),
             font=ctk.CTkFont(size=12),
             text_color="gray"
         )
@@ -106,16 +107,14 @@ class WatermarkUI(ctk.CTkFrame):
         common_frame = ctk.CTkFrame(self.settings_frame, fg_color="transparent")
         common_frame.grid(row=1, column=0, columnspan=2, sticky="ew", padx=15, pady=(0, 15))
         
-        ctk.CTkLabel(common_frame, text="Şeffaflık:", font=ctk.CTkFont(size=13)).pack(
-            side="left", padx=(0, 10)
-        )
+        self.opacity_label = ctk.CTkLabel(common_frame, text=_("wm_opacity"), font=ctk.CTkFont(size=13))
+        self.opacity_label.pack(side="left", padx=(0, 10))
         self.opacity_slider = ctk.CTkSlider(common_frame, from_=10, to=100, width=150)
         self.opacity_slider.set(50)
         self.opacity_slider.pack(side="left", padx=(0, 30))
         
-        ctk.CTkLabel(common_frame, text="Döndürme:", font=ctk.CTkFont(size=13)).pack(
-            side="left", padx=(0, 10)
-        )
+        self.rotation_label = ctk.CTkLabel(common_frame, text=_("wm_rotation"), font=ctk.CTkFont(size=13))
+        self.rotation_label.pack(side="left", padx=(0, 10))
         self.rotation_entry = ctk.CTkEntry(common_frame, width=60)
         self.rotation_entry.insert(0, "45")
         self.rotation_entry.pack(side="left")
@@ -127,7 +126,7 @@ class WatermarkUI(ctk.CTkFrame):
         # Apply button
         self.btn_apply = ctk.CTkButton(
             self,
-            text="💧 Filigran Ekle ve Kaydet",
+            text=_("wm_apply_btn"),
             width=220,
             height=45,
             font=ctk.CTkFont(size=15, weight="bold"),
@@ -135,6 +134,19 @@ class WatermarkUI(ctk.CTkFrame):
             command=self.apply_watermark
         )
         self.btn_apply.grid(row=3, column=0, pady=20)
+
+    def update_texts(self):
+        """Update texts when language changes."""
+        self.header.configure(text=_("wm_title"))
+        self.wm_text_label.configure(text=_("wm_text_label"))
+        self.wm_font_label.configure(text=_("wm_font_size"))
+        self.wm_color_label.configure(text=_("wm_color"))
+        self.btn_select_image.configure(text=_("wm_select_image"))
+        if not self.selected_image_path:
+            self.image_path_label.configure(text=_("wm_no_image"))
+        self.opacity_label.configure(text=_("wm_opacity"))
+        self.rotation_label.configure(text=_("wm_rotation"))
+        self.btn_apply.configure(text=_("wm_apply_btn"))
         
     def on_file_selected(self, file_path):
         """Handle file selection."""
@@ -150,7 +162,7 @@ class WatermarkUI(ctk.CTkFrame):
         
     def pick_color(self):
         """Open color picker dialog."""
-        color = colorchooser.askcolor(color=self.selected_color, title="Renk Seç")
+        color = colorchooser.askcolor(color=self.selected_color, title=_("wm_pick_color"))
         if color[1]:
             self.selected_color = color[1]
             self.btn_color.configure(fg_color=self.selected_color, hover_color=self.selected_color)
@@ -158,7 +170,7 @@ class WatermarkUI(ctk.CTkFrame):
     def select_image(self):
         """Select an image for watermark."""
         path = filedialog.askopenfilename(
-            title="Resim Seç",
+            title=_("wm_select_image_title"),
             filetypes=[("Images", "*.png *.jpg *.jpeg")]
         )
         if path:
@@ -178,14 +190,14 @@ class WatermarkUI(ctk.CTkFrame):
         
         current_tab = self.tabview.get()
         
-        if current_tab == "Metin Filigranı":
+        if current_tab == self._text_tab_name:
             config['type'] = 'text'
-            config['text'] = self.text_input.get() or "GİZLİ"
+            config['text'] = self.text_input.get() or _("wm_default_text")
             config['font_size'] = int(self.font_size.get() or 50)
             config['color'] = self.selected_color
         else:
             if not self.selected_image_path:
-                messagebox.showwarning("Uyarı", "Lütfen bir resim seçin.")
+                messagebox.showwarning(_("warning"), _("wm_select_image_warning"))
                 return
             config['type'] = 'image'
             config['image_path'] = self.selected_image_path
@@ -194,7 +206,7 @@ class WatermarkUI(ctk.CTkFrame):
         default_name = os.path.splitext(os.path.basename(self.current_file))[0] + "_watermarked.pdf"
         
         output_path = filedialog.asksaveasfilename(
-            title="Filigranlı PDF'i Kaydet",
+            title=_("wm_save_title"),
             initialfile=default_name,
             defaultextension=".pdf",
             filetypes=[("PDF Files", "*.pdf")]
@@ -202,7 +214,7 @@ class WatermarkUI(ctk.CTkFrame):
         
         if output_path:
             # Update UI
-            self.btn_apply.configure(state="disabled", text="İşleniyor...")
+            self.btn_apply.configure(state="disabled", text=_("processing"))
             self.update()
             
             # Run in background
@@ -219,10 +231,10 @@ class WatermarkUI(ctk.CTkFrame):
             
     def handle_success(self, output_path):
         """Handle successful watermark application."""
-        self.btn_apply.configure(state="normal", text="💧 Filigran Ekle ve Kaydet")
-        messagebox.showinfo("Başarılı", f"Filigran eklendi!\n\nKaydedilen: {output_path}")
+        self.btn_apply.configure(state="normal", text=_("wm_apply_btn"))
+        messagebox.showinfo(_("success"), _("wm_success").format(output_path))
         
     def handle_error(self, error_msg):
         """Handle watermark error."""
-        self.btn_apply.configure(state="normal", text="💧 Filigran Ekle ve Kaydet")
-        messagebox.showerror("Hata", f"Bir hata oluştu:\n{error_msg}")
+        self.btn_apply.configure(state="normal", text=_("wm_apply_btn"))
+        messagebox.showerror(_("error"), _("error_occurred").format(error_msg))

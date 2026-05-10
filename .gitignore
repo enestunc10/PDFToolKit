@@ -12,3 +12,46 @@ env/
 # IDEs
 .vscode/
 .idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+ehthumbs.db
+
+# Test outputs & artifacts
+dummy*.pdf
+*_locked*.pdf
+*_unlocked*.pdf
+*_compressed*.pdf
+*_split*.pdf
+*_ocr*.txt
+*_ocr*.pdf
+*_watermarked*.pdf
+*_tables.xlsx
+*_out.pdf
+
+# Test images (keep test scripts, exclude generated/test media)
+test_image_for_pdf.png
+
+# Logs
+*.log
+
+# NLTK data (bundled)
+nltk_data/
+
+# Tesseract (if bundled in project)
+tesseract/
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
+*.egg
+
+# Backup files
+*.bak
+*.orig

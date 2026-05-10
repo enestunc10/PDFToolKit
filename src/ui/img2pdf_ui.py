@@ -7,6 +7,7 @@ from tkinter import filedialog, messagebox
 import os
 import re
 from src.ui.drop_zone_widget import DropZoneWidget
+from src.utils.translations import _, get_translator
 
 
 class Img2PdfUI(ctk.CTkFrame):
@@ -16,6 +17,7 @@ class Img2PdfUI(ctk.CTkFrame):
         super().__init__(parent, fg_color="transparent")
         self.file_list_data = []
         self.setup_ui()
+        get_translator().subscribe(self.update_texts)
         
     def setup_ui(self):
         """Setup the image to PDF UI."""
@@ -25,7 +27,7 @@ class Img2PdfUI(ctk.CTkFrame):
         # Header
         self.header = ctk.CTkLabel(
             self,
-            text="🖼️ Image to PDF",
+            text=_("img2pdf_title"),
             font=ctk.CTkFont(size=28, weight="bold")
         )
         self.header.grid(row=0, column=0, pady=(0, 20), sticky="w")
@@ -35,7 +37,7 @@ class Img2PdfUI(ctk.CTkFrame):
             self,
             accepted_extensions=['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tiff'],
             allow_multiple=True,
-            file_type_label="Resim dosyaları (.jpg, .png, .webp)",
+            file_type_label=_("img2pdf_file_types"),
             on_files_selected=self.on_files_selected
         )
         self.drop_zone.grid(row=1, column=0, sticky="ew", pady=(0, 15))
@@ -49,7 +51,7 @@ class Img2PdfUI(ctk.CTkFrame):
         # List header
         self.list_header = ctk.CTkLabel(
             self.list_frame,
-            text="Seçilen Resimler:",
+            text=_("img2pdf_selected"),
             font=ctk.CTkFont(size=14, weight="bold")
         )
         self.list_header.grid(row=0, column=0, padx=15, pady=(15, 10), sticky="w")
@@ -65,7 +67,7 @@ class Img2PdfUI(ctk.CTkFrame):
         
         self.size_label = ctk.CTkLabel(
             self.options_frame,
-            text="Sayfa Boyutu:",
+            text=_("img2pdf_page_size"),
             font=ctk.CTkFont(size=14)
         )
         self.size_label.pack(side="left", padx=(0, 10))
@@ -85,7 +87,7 @@ class Img2PdfUI(ctk.CTkFrame):
         # Left buttons
         self.btn_up = ctk.CTkButton(
             self.btn_frame,
-            text="⬆️ Yukarı",
+            text=_("img2pdf_up"),
             width=90,
             command=self.move_up
         )
@@ -93,7 +95,7 @@ class Img2PdfUI(ctk.CTkFrame):
         
         self.btn_down = ctk.CTkButton(
             self.btn_frame,
-            text="⬇️ Aşağı",
+            text=_("img2pdf_down"),
             width=90,
             command=self.move_down
         )
@@ -101,7 +103,7 @@ class Img2PdfUI(ctk.CTkFrame):
 
         self.btn_remove = ctk.CTkButton(
             self.btn_frame,
-            text="🗑️ Kaldır",
+            text=_("img2pdf_remove"),
             width=110,
             command=self.remove_selected
         )
@@ -109,7 +111,7 @@ class Img2PdfUI(ctk.CTkFrame):
         
         self.btn_clear = ctk.CTkButton(
             self.btn_frame,
-            text="🧹 Temizle",
+            text=_("img2pdf_clear"),
             width=110,
             fg_color="gray40",
             hover_color="gray30",
@@ -120,7 +122,7 @@ class Img2PdfUI(ctk.CTkFrame):
         # Convert button (right)
         self.btn_convert = ctk.CTkButton(
             self.btn_frame,
-            text="🖼️ PDF'e Dönüştür",
+            text=_("img2pdf_convert"),
             width=180,
             height=40,
             font=ctk.CTkFont(size=14, weight="bold"),
@@ -131,6 +133,17 @@ class Img2PdfUI(ctk.CTkFrame):
         # File item widgets storage
         self.file_items = []
         self.selected_index = None
+
+    def update_texts(self):
+        """Update texts when language changes."""
+        self.header.configure(text=_("img2pdf_title"))
+        self.list_header.configure(text=_("img2pdf_selected"))
+        self.size_label.configure(text=_("img2pdf_page_size"))
+        self.btn_up.configure(text=_("img2pdf_up"))
+        self.btn_down.configure(text=_("img2pdf_down"))
+        self.btn_remove.configure(text=_("img2pdf_remove"))
+        self.btn_clear.configure(text=_("img2pdf_clear"))
+        self.btn_convert.configure(text=_("img2pdf_convert"))
         
     def on_files_selected(self, file_paths):
         """Handle files selected from drop zone."""
@@ -296,32 +309,32 @@ class Img2PdfUI(ctk.CTkFrame):
     def start_convert(self):
         """Start the conversion process."""
         if not self.file_list_data:
-            messagebox.showwarning("Uyarı", "Lütfen en az bir resim seçin.")
+            messagebox.showwarning(_("warning"), _("img2pdf_warning"))
             return
         
         page_size = self.size_combo.get()
         
         save_path = filedialog.asksaveasfilename(
-            title="PDF'i Kaydet",
+            title=_("img2pdf_save_title"),
             defaultextension=".pdf",
             filetypes=[("PDF Files", "*.pdf")]
         )
         
         if save_path:
             try:
-                self.btn_convert.configure(state="disabled", text="Dönüştürülüyor...")
+                self.btn_convert.configure(state="disabled", text=_("img2pdf_converting"))
                 self.update()
                 
                 from src.core.img_to_pdf import convert_images_to_pdf
                 success = convert_images_to_pdf(self.file_list_data, page_size, save_path)
                 
                 if success:
-                    messagebox.showinfo("Başarılı", f"Resimler PDF'e dönüştürüldü!\n\nKaydedilen: {save_path}")
+                    messagebox.showinfo(_("success"), _("img2pdf_success").format(save_path))
                     self.clear_all()
                 else:
-                    messagebox.showerror("Hata", "Dönüştürme başarısız oldu.")
+                    messagebox.showerror(_("error"), _("img2pdf_failed"))
                     
             except Exception as e:
-                messagebox.showerror("Hata", f"Bir hata oluştu:\n{str(e)}")
+                messagebox.showerror(_("error"), _("error_occurred").format(str(e)))
             finally:
-                self.btn_convert.configure(state="normal", text="🖼️ PDF'e Dönüştür")
+                self.btn_convert.configure(state="normal", text=_("img2pdf_convert"))

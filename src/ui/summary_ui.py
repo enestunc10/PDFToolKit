@@ -5,6 +5,7 @@ AI Summary UI - CustomTkinter
 import customtkinter as ctk
 from tkinter import filedialog, messagebox
 from src.ui.drop_zone_widget import DropZoneWidget
+from src.utils.translations import _, get_translator
 
 
 class SummaryUI(ctk.CTkFrame):
@@ -15,6 +16,7 @@ class SummaryUI(ctk.CTkFrame):
         self.worker = None
         self.summary_text = ""
         self.setup_ui()
+        get_translator().subscribe(self.update_texts)
         
     def setup_ui(self):
         """Setup the summary UI."""
@@ -24,7 +26,7 @@ class SummaryUI(ctk.CTkFrame):
         # Header
         self.header = ctk.CTkLabel(
             self,
-            text="📝 AI Summary",
+            text=_("summary_title"),
             font=ctk.CTkFont(size=28, weight="bold")
         )
         self.header.grid(row=0, column=0, pady=(0, 20), sticky="w")
@@ -34,7 +36,7 @@ class SummaryUI(ctk.CTkFrame):
             self,
             accepted_extensions=['.pdf'],
             allow_multiple=False,
-            file_type_label="PDF dosyaları (.pdf)",
+            file_type_label=_("pdf_files"),
             on_file_selected=self.on_file_selected
         )
         self.drop_zone.grid(row=1, column=0, sticky="ew", pady=(0, 20))
@@ -46,7 +48,7 @@ class SummaryUI(ctk.CTkFrame):
         # Length selection
         self.length_label = ctk.CTkLabel(
             self.options_frame,
-            text="Özet Uzunluğu:",
+            text=_("summary_length"),
             font=ctk.CTkFont(size=14)
         )
         self.length_label.grid(row=0, column=0, padx=(20, 10), pady=15)
@@ -62,7 +64,7 @@ class SummaryUI(ctk.CTkFrame):
         # Buttons
         self.btn_summarize = ctk.CTkButton(
             self.options_frame,
-            text="📝 Özet Oluştur",
+            text=_("summary_generate"),
             width=150,
             height=35,
             font=ctk.CTkFont(size=14, weight="bold"),
@@ -72,7 +74,7 @@ class SummaryUI(ctk.CTkFrame):
         
         self.btn_save = ctk.CTkButton(
             self.options_frame,
-            text="💾 Kaydet",
+            text=_("summary_save"),
             width=100,
             height=35,
             state="disabled",
@@ -83,7 +85,7 @@ class SummaryUI(ctk.CTkFrame):
         # Output label
         self.output_label = ctk.CTkLabel(
             self,
-            text="Özet Çıktısı:",
+            text=_("summary_output"),
             font=ctk.CTkFont(size=14, weight="bold")
         )
         self.output_label.grid(row=3, column=0, pady=(10, 5), sticky="w")
@@ -95,6 +97,14 @@ class SummaryUI(ctk.CTkFrame):
             wrap="word"
         )
         self.output_text.grid(row=4, column=0, sticky="nsew", pady=(0, 10))
+
+    def update_texts(self):
+        """Update texts when language changes."""
+        self.header.configure(text=_("summary_title"))
+        self.length_label.configure(text=_("summary_length"))
+        self.btn_summarize.configure(text=_("summary_generate"))
+        self.btn_save.configure(text=_("summary_save"))
+        self.output_label.configure(text=_("summary_output"))
         
     def on_file_selected(self, file_path):
         """Handle file selection."""
@@ -106,15 +116,15 @@ class SummaryUI(ctk.CTkFrame):
         input_path = self.drop_zone.get_selected_file()
         
         if not input_path:
-            messagebox.showwarning("Uyarı", "Lütfen önce bir dosya seçin.")
+            messagebox.showwarning(_("warning"), _("select_file_first"))
             return
         
         length_mode = self.length_combo.get().lower()
         
         # Update UI
-        self.btn_summarize.configure(state="disabled", text="İşleniyor...")
+        self.btn_summarize.configure(state="disabled", text=_("processing"))
         self.output_text.delete("0.0", "end")
-        self.output_text.insert("0.0", "Özet oluşturuluyor, lütfen bekleyin...\n(İlk seferde kaynaklar indiriliyor olabilir)")
+        self.output_text.insert("0.0", _("summary_generating"))
         self.update()
         
         # Run in background
@@ -131,7 +141,7 @@ class SummaryUI(ctk.CTkFrame):
         
     def handle_success(self, summary):
         """Handle successful summarization."""
-        self.btn_summarize.configure(state="normal", text="📝 Özet Oluştur")
+        self.btn_summarize.configure(state="normal", text=_("summary_generate"))
         self.output_text.delete("0.0", "end")
         
         if isinstance(summary, list):
@@ -147,9 +157,9 @@ class SummaryUI(ctk.CTkFrame):
             
     def handle_error(self, error_msg):
         """Handle summarization error."""
-        self.btn_summarize.configure(state="normal", text="📝 Özet Oluştur")
+        self.btn_summarize.configure(state="normal", text=_("summary_generate"))
         self.output_text.delete("0.0", "end")
-        messagebox.showerror("Hata", f"Bir hata oluştu:\n{error_msg}")
+        messagebox.showerror(_("error"), _("error_occurred").format(error_msg))
         
     def save_summary(self):
         """Save the summary to a file."""
@@ -157,7 +167,7 @@ class SummaryUI(ctk.CTkFrame):
             return
         
         file_path = filedialog.asksaveasfilename(
-            title="Özeti Kaydet",
+            title=_("summary_save_title"),
             defaultextension=".txt",
             filetypes=[("Text Files", "*.txt"), ("All Files", "*.*")]
         )
@@ -166,6 +176,6 @@ class SummaryUI(ctk.CTkFrame):
             try:
                 with open(file_path, 'w', encoding='utf-8') as f:
                     f.write(self.summary_text)
-                messagebox.showinfo("Başarılı", f"Özet kaydedildi:\n{file_path}")
+                messagebox.showinfo(_("success"), _("summary_saved").format(file_path))
             except Exception as e:
-                messagebox.showerror("Hata", f"Kaydetme hatası:\n{str(e)}")
+                messagebox.showerror(_("error"), _("summary_save_error").format(str(e)))

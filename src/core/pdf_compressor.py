@@ -3,16 +3,23 @@ PDF Compressor Module
 Handles PDF compression using pypdf.
 """
 
-from PyPDF2 import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter
+from PIL import Image as PILImage
 import os
+import logging
 
-def compress_pdf(input_path, output_path):
+logger = logging.getLogger(__name__)
+
+def compress_pdf(input_path, output_path, quality=65, max_resolution=1500, grayscale=False):
     """
-    Compress PDF by removing unused objects and compressing content streams.
+    Compress PDF by reducing image qualities, resizing large images, and optionally converting to grayscale.
     
     Args:
         input_path (str): Path to input PDF
         output_path (str): Path to output PDF
+        quality (int): Image compression quality (1-100)
+        max_resolution (int): Maximum width or height of images. Images exceeding this will be downsampled.
+        grayscale (bool): If True, converts images to grayscale to significantly reduce file size.
         
     Returns:
         bool: True if successful
@@ -21,16 +28,52 @@ def compress_pdf(input_path, output_path):
         reader = PdfReader(input_path)
         writer = PdfWriter()
         
-        # Add all pages to writer
         for page in reader.pages:
             writer.add_page(page)
-        
-        # Set compression options
-        # We will use a safer approach: just rewriting the file often removes unused objects (garbage collection)
-        # Aggressive compression was causing corruption.
-        
-        # Try to reduce file size by removing unused objects (default behavior of PdfWriter when writing)
-        # We can add metadata stripping if desired
+            
+        for page in writer.pages:
+            # 1. Compress and process Image Objects using Pillow
+            if hasattr(page, 'images'):
+                for img in page.images:
+                    try:
+                        new_img = img.image
+                        
+                        if grayscale:
+                            # Convert to Grayscale ('L' mode) to massively reduce size
+                            new_img = new_img.convert('L')
+                        else:
+                            # Ensure image is in a compressed-friendly format (RGB or L)
+                            if new_img.mode in ('RGBA', 'P', 'LA'):
+                                background = PILImage.new('RGB', new_img.size, (255, 255, 255))
+                                if new_img.mode == 'RGBA' or new_img.mode == 'LA':
+                                    # Handle alpha mask
+                                    mask = new_img.split()[-1]
+                                    background.paste(new_img, mask=mask)
+                                else:
+                                    background.paste(new_img)
+                                new_img = background
+                            elif new_img.mode not in ('RGB', 'L'):
+                                new_img = new_img.convert('RGB')
+                        
+                        # Resize (downsample) if image is larger than max_resolution
+                        orig_w, orig_h = new_img.size
+                        if orig_w > max_resolution or orig_h > max_resolution:
+                            ratio = min(max_resolution / orig_w, max_resolution / orig_h)
+                            new_w = int(orig_w * ratio)
+                            new_h = int(orig_h * ratio)
+                            # Use high-quality LANCZOS filter for downsampling
+                            new_img = new_img.resize((new_w, new_h), PILImage.Resampling.LANCZOS)
+                        
+                        # Replace image in PDF with lower quality JPEG encoding
+                        img.replace(new_img, quality=quality)
+                    except Exception as e:
+                        logger.warning(f"Skipping an image compression due to error: {e}")
+
+            # 2. Compress Content Streams
+            try:
+                page.compress_content_streams()
+            except Exception as e:
+                logger.warning(f"Content stream compression skipped: {e}")
         
         # Write to output
         with open(output_path, 'wb') as output_file:
@@ -39,8 +82,7 @@ def compress_pdf(input_path, output_path):
         return True
         
     except Exception as e:
-        import traceback
-        traceback.print_exc()
+        logger.error(f"Compression error: {e}", exc_info=True)
         raise Exception(f"Sıkıştırma hatası: {str(e)}")
 
 def get_file_size(path):

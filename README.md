@@ -1,205 +1,121 @@
 # PDF Toolkit
 
-Tamamen offline (internet bağlantısı gerektirmeyen) calisan, masaustu tabanli kapsamli bir PDF islem araci. Python ve CustomTkinter ile gelistirilmis modern bir grafik arayuze sahiptir. Dosyalari surekle-birak yontemiyle kolayca isleme alabilirsiniz.
+Tamamen offline (internet baglantisi gerektirmeyen) calisan, masaustu tabanli kapsamli bir PDF islem araci. Python ve CustomTkinter ile gelistirilmis modern bir grafik arayuze sahiptir. Dosyalari surukle-birak yontemiyle kolayca isleme alabilirsiniz. Uygulama, kullanici gizliligini on planda tutar ve tamamen yerel calistigi icin hiçbir dosyayi dis sunuculara gondermez. Coklu dil (Turkce/Ingilizce) destegine sahiptir.
 
 ---
 
 ## Proje Hakkinda
 
-PDF Toolkit, gunluk PDF islemlerini tek bir uygulamada birlestirmeyi amaclayan bir masaustu uygulamasidir. Birden fazla online arac veya farkli yazilim arasinda gecis yapmak yerine, PDF birlestirme, bolme, OCR, tablo cikarma, yapay zeka destekli ozetleme ve daha bircok islemi tek bir arayuzden gerceklestirebilirsiniz.
-
-Uygulama tamamen yerel calisir; dosyalariniz hicbir sunucuya gonderilmez.
-
----
+PDF Toolkit, gunluk PDF islemlerini tek bir uygulamada birlestirmeyi amaclayan bir masaustu uygulamasidir. Birden fazla online arac veya farkli yazilim arasinda gecis yapmak yerine, PDF birlestirme, bolme, tablo cikarma, yapay zeka destekli ozetleme ve daha bircok islemi tek bir arayuzden gerceklestirebilirsiniz.
 
 ## Ozellikler
 
 | Ozellik | Aciklama |
 |---|---|
-| **PDF Birlestirme** | Birden fazla PDF dosyasini tek bir dosyada birlestirme |
-| **PDF Bolme** | Sayfa araligina gore bolme veya her sayfayi ayri dosya olarak cikarma |
-| **OCR (Metin Tanima)** | PDF ve gorsel dosyalardan metin cikarma. Turkce, Ingilizce ve coklu dil destegi |
-| **Tablo Cikarma** | PDF icindeki tablolari tespit edip Excel (.xlsx) formatinda kaydetme |
-| **Yapay Zeka Ozet** | LSA algoritmasi ile PDF iceriginin otomatik ozetlenmesi (kisa / orta / detayli) |
-| **Gorsel -> PDF** | JPG, PNG, WebP, BMP, TIFF formatindaki gorselleri tek bir PDF dosyasina donusturme |
-| **PDF Sikistirma** | Kullanilmayan nesneleri temizleyerek dosya boyutunu kucultme |
-| **Filigran Ekleme** | Metin veya gorsel tabanli filigran ekleme. Renk, boyut, saydamlik ve aci ayarlari |
-| **PDF Kilitleme** | PDF dosyasini sifre ile sifreleme |
-| **PDF Kilit Acma** | Sifreli PDF dosyasinin kilidini acma |
-| **Metadata Goruntuleme** | PDF dosyasinin meta verilerini inceleme |
-| **Sayfa Duzenleyici** | Sayfalari dondurme, silme, secme ve ayri bir PDF olarak cikarma |
+| PDF Birlestirme | Birden fazla PDF dosyasini tek bir dosyada birlestirme. |
+| PDF Bolme | Sayfa araligina gore bolme veya her sayfayi ayri dosya olarak cikarma. |
+| Sayfa Duzenleyici | PDF icindeki sayfalari manuel secme, dondurme, silme ve ayri PDF yapma. |
+| Tablo Cikarma | PDF icindeki tablolari tespit edip Excel (.xlsx) formatinda kaydetme. |
+| AI Ozetleme | LSA algoritmasi ile NLTK uzerinden PDF icerigini otomatik ozetleme. |
+| Gorsel -> PDF | JPG, PNG, WebP vb. gorselleri tek bir PDF dosyasina donusturme. |
+| PDF Sikistirma | Gereksiz nesneleri temizleyerek ve icerik sikistirarak dosya boyutunu kucultme. |
+| Filigran Ekleme | Metin veya gorsel tabanli filigran (watermark) ekleme. |
+| PDF Kilitleme | PDF dosyasina erisim icin parola belirleme. |
+| PDF Kilit Acma | Parolasi bilinen bir PDF dosyasinin kilidini kalici olarak kaldirma. |
+| Metadata | PDF hakkindaki meta verilerini (Yazar, Baslik vb.) goruntuleme ve duzenleme. |
+| Coklu Dil | Tek tikla Turkce ve Ingilizce arayuz gecisi. |
 
 ---
 
-## Teknik Yapi
+## Teknik Yapi ve Mimari
 
-### Mimari
+Proje "Core" (Is mantigi) ve "UI" (Kullanici arayuzu) dahi olmak uzere moduler bir yapiyla kurgulanmistir:
 
-Proje iki ana katmandan olusur:
-
-- **`src/core/`** -- Is mantigi katmani. Her PDF islemi icin bagimsiz bir modul icerir:
-  - `pdf_merge.py` -- Birlestirme
-  - `pdf_split.py` -- Bolme
-  - `summarize.py` -- LSA tabanli ozetleme (sumy kutuphanesi)
-  - `table_extractor.py` -- Tablo cikarma (pdfplumber)
-  - `img_to_pdf.py` -- Gorsel donusturme
-  - `pdf_compressor.py` -- Sikistirma
-  - `pdf_watermark.py` -- Filigran olusturma (ReportLab)
-  - `pdf_lock.py` / `pdf_unlock.py` -- Sifreleme / sifre kaldirma
-  - `pdf_page_editor.py` -- Sayfa dondurme, silme, cikarma
-  - `worker.py` -- Arka plan is parcacigi yonetimi (threading)
-
-- **`src/ui/`** -- Kullanici arayuzu katmani. Her ozellik icin ayri bir UI modulu:
-  - `main_window.py` -- Ana pencere, kenar cubugu navigasyonu, tema degistirme
-  - `merge_ui.py`, `split_ui.py`, `ocr_ui.py`, `table_ui.py`, `summary_ui.py`, `img2pdf_ui.py`, `watermark_ui.py`, `lock_ui.py`, `unlock_ui.py`, `page_editor_ui.py`
-  - `drop_zone_widget.py` -- Yeniden kullanilabilir surekle-birak bileseni
+- src/core/ : Her PDF islemi icin bagimsiz, tek amaca odaklanmis arka plan servislerini tutar. (Orn: pdf_merge.py, pdf_compressor.py)
+- src/ui/ : Her modulum kendi ozel CustomTkinter bilesenini icerir. Uygulamanin sekme yonetimini saglar.
+- src/utils/ : Uygulamanin geneline hizmet eden ceviriler (translations.py) gibi yardimci araclari barindirir.
 
 ### Kullanilan Teknolojiler
 
-| Teknoloji | Kullanim Alani |
-|---|---|
-| **Python** | Ana programlama dili |
-| **CustomTkinter** | Modern gorunumlu masaustu arayuz |
-| **TkinterDnD2** | Surekle-birak (drag & drop) destegi |
-| **PyPDF2** | PDF okuma, yazma, birlestirme, bolme, sifreleme |
-| **pypdfium2** | PDF sayfa goruntuleme |
-| **pdfplumber** | Tablo tespit ve cikarma |
-| **Tesseract OCR (pytesseract)** | Optik karakter tanima |
-| **sumy + NLTK** | Dogal dil isleme ve metin ozetleme (LSA) |
-| **ReportLab** | Filigran PDF olusturma |
-| **Pillow** | Gorsel isleme ve donusturme |
-| **pandas + openpyxl** | Tablo verilerini Excel formatinda kaydetme |
+- Python & CustomTkinter: Temel dil ve modern arayuz motoru.
+- TkinterDnD2: Ileri seviye surukle-birak olaylari.
+- PyPDF2: PDF yapisal islemleri (birlestirme, kilit, bolme, metadata vb).
+- pypdf: PDF sikistirma islemleri icin optimize edilmis islevler.
+- pypdfium2: PDF sayfa onizleme rander islemleri.
+- pdfplumber: Matematiksel tablo tespit ve veri cikarma.
+- sumy & NLTK: Dogal dil isleme, metin tokenizasyon ve LSA algoritmasi.
+- ReportLab & Pillow: Sifirdan PDF yazma, cizim katmanlari (filigran) ve gorsel rander.
 
-### Tasarim Kararlari
+### Guvenlik ve Tasarim Kararlari
 
-- **Tamamen Offline:** Hicbir islem icin internet baglantisi gerekmez. Kullanici verileri yerel makinede kalir.
-- **Modular Yapi:** Is mantigi (`core`) ve arayuz (`ui`) katmanlari birbirinden ayrilmistir. Her ozellik bagimsiz bir modul olarak gelistirilmistir.
-- **Lazy Loading:** Arayuz sayfalari yalnizca kullanici ilgili sekmeye tikladiginda yuklenir. Bu sayede uygulama hizli baslar.
-- **Arka Plan Is Parcaciklari:** Uzun suren islemler (OCR, ozetleme vb.) `Worker` sinifi araciligiyla ayri thread'lerde calisir. Arayuz donmaz.
-- **Surekle-Birak:** Dosya secimi icin ortak bir `DropZoneWidget` bileseni kullanilir. Tum modullerde tutarli bir kullanici deneyimi saglar.
+- İzolasyon: Hicbir islem icin internet baglantisi gerekmez.
+- Threading: Tum uzun veya kararli islemler (Worker sinifi) ayri task olarak asenkron sekilde kosar, UI kilitlenmez.
+- Bellek Yonetimi: Gecici (temp) dosyalar context manager kullanilarak olusturulur ve islem sonrasi kalinti birakmadan RAM'den dusurulur.
 
 ---
 
 ## Kurulum
 
-### Gereksinimler
+1. Depoyu Klonlayin:
+   git clone https://github.com/enestunc10/PDFToolKit.git
+   cd PDFToolKit
 
-- Python 3.8 veya ustu
-- Tesseract OCR (yalnizca OCR ozelligi icin)
+2. Sanal Ortam Olusturun (Onerilen):
+   python -m venv venv
+   # Windows icin: venv\Scripts\activate
+   # macOS/Linux icin: source venv/bin/activate
 
-### Adimlar
+3. Bagimliliklari Yukleyin:
+   pip install -r requirements.txt
 
-1. **Depoyu klonlayin:**
-
-```bash
-git clone https://github.com/enestunc10/PDFToolKit.git
-cd PDFToolKit
-```
-
-2. **Sanal ortam olusturun (onerilen):**
-
-```bash
-python -m venv venv
-
-# Windows
-venv\Scripts\activate
-
-# macOS / Linux
-source venv/bin/activate
-```
-
-3. **Bagimliliklari yukleyin:**
-
-```bash
-pip install -r requirements.txt
-```
-
-4. **Tesseract OCR yukleyin (istege bagli -- yalnizca OCR icin):**
-
-- **Windows:** [Tesseract indirme sayfasi](https://github.com/UB-Mannheim/tesseract/wiki) uzerinden yukleyip PATH'e ekleyin.
-- **macOS:** `brew install tesseract`
-- **Linux (Debian/Ubuntu):** `sudo apt install tesseract-ocr`
-
-   Turkce dil paketi icin ek olarak:
-   ```bash
-   # Linux
-   sudo apt install tesseract-ocr-tur
-
-   # macOS
-   brew install tesseract-lang
-   ```
-
-5. **Uygulamayi calistirin:**
-
-```bash
-python app.py
-```
+4. Uygulamayi Baslatin:
+   python app.py
 
 ---
 
 ## Kullanim
 
-Uygulama baslatildiginda koyu temali bir arayuz acilir. Sol kenar cubugundaki navigasyon menusunden istediginiz islemi secin:
+Ayarlar:
+- **Dil Degistirme**: Sol alt kosede "TR" ve "EN" butonlari ile Turkce/Ingilizce arasinda gecis yapabilirsiniz.
+- **Tema Degistirme**: Tema butonu (Ay/Gunes simgesi) ile Koyu, Acik ve Sistem Temasi arasinda gecis yapabilirsiniz. Sistem Temasi varsayilan olarak gelir.
 
-1. Ilgili sekmeye tiklayin (ornegin "Merge PDF").
-2. Dosyanizi surekle-birak alani uzerine birakin veya tiklayarak secin.
-3. Gerekli ayarlari yapin (sayfa araligi, dil, ozet uzunlugu vb.).
-4. Islem butonuna tiklayin.
-5. Cikti dosyasinin kaydedilecegi konumu secin.
-
-Tema degistirmek icin kenar cubugundaki "Toggle Theme" butonunu kullanabilirsiniz.
-
----
-
-## Proje Yapisi
-
-```
-PDFToolKit/
-├── app.py                   # Uygulama giris noktasi
-├── requirements.txt         # Python bagimliliklari
-├── src/
-│   ├── core/                # Is mantigi modulleri
-│   │   ├── pdf_merge.py
-│   │   ├── pdf_split.py
-│   │   ├── summarize.py
-│   │   ├── table_extractor.py
-│   │   ├── img_to_pdf.py
-│   │   ├── pdf_compressor.py
-│   │   ├── pdf_watermark.py
-│   │   ├── pdf_lock.py
-│   │   ├── pdf_unlock.py
-│   │   ├── pdf_page_editor.py
-│   │   └── worker.py
-│   └── ui/                  # Arayuz modulleri
-│       ├── main_window.py
-│       ├── merge_ui.py
-│       ├── split_ui.py
-│       ├── ocr_ui.py
-│       ├── table_ui.py
-│       ├── summary_ui.py
-│       ├── img2pdf_ui.py
-│       ├── watermark_ui.py
-│       ├── lock_ui.py
-│       ├── unlock_ui.py
-│       ├── page_editor_ui.py
-│       └── drop_zone_widget.py
-├── test_all_modules.py      # Modul import testleri
-├── test_functional.py       # Fonksiyonel testler
-└── test_watermark.py        # Filigran testleri
-```
+PDF Islemleri:
+1. Sol kenar cubugundan yapmak istediginiz islemi secin (PDF Birlestir, Bol, vb.)
+2. Sag taraftaki "Drop Zone" alanina PDF dosyanizi sureklin birakarak ekleyin veya "Gozat" butonuna tiklayarak dosya secin
+3. Islem parametrelerini ayarlayin (ornegin, sayfa araligi, sikistirma orani, vb.)
+4. "Islemi Baslat" veya ilgili islemi baslatma butonu ile islemi baslatın
+5. Islem tamamlandiktan sonra dosyayi kaydetmek icin cikti konumunu secin
 
 ---
 
-## Testler
+## Sorumluluk Reddi
 
-Proje iki test dosyasi icerir:
+### Türkçe
 
-```bash
-# Tum modullerin import edilebilirligini test eder
-python test_all_modules.py
+Bu uygulama "oldugu gibi" saglanmaktadir. Yazarlar, herhangi bir zararin (veri kaybi, isletme kesintisi, vb.) icin sorumluluk kabul etmezler.
 
-# Fonksiyonel testleri calistirir (gercek PDF islemleri)
-python test_functional.py
-```
+- **Yedek Alın:** Onemli PDF dosyalarinin islenmesi oncesinde mutlaka yedeklerini alin.
+- **Test Edin:** Onemli belgelerle calisma oncesinde uygulama davranisini test edin.
+- **Gizlilik:** Uygulama tamamen offline calisir - hicbir dosya dis sunuculara gonderilmez.
+- **Hata Riski:** PDF islemlerinde beklenmeyen sonuclar olusabilir - kritik belgeler icin uzman tarafından kontrol ettirilmesini oneririz.
+
+### English
+
+This application is provided "as is". Authors accept no responsibility for any damages (data loss, service interruption, etc.).
+
+- **Backup Your Files:** Always backup important PDF files before processing.
+- **Test First:** Test application behavior on non-critical documents before working with important ones.
+- **Privacy:** Application runs completely offline - no files are sent to external servers.
+- **Error Risk:** Unexpected results may occur during PDF processing - we recommend expert review for critical documents.
 
 ---
+
+## Lisans
+
+### Türkçe
+
+Bu proje Apache License 2.0 lisansi altinda acik kaynakli olarak dagitilmaktadir. Uygulamayi "oldugu gibi", bir guvence beklenmeksizin kullanabilirsiniz. Detayli bilgi icin repositordaki LICENSE dosyasini inceleyebilirsiniz.
+
+### English
+
+This project is distributed under Apache License 2.0 as open source software. You can use the application "as is" without any warranty. For detailed information, please check the LICENSE file in the repository.
