@@ -195,6 +195,7 @@ class Translator:
                 "pe_extracted": "{} sayfa çıkarıldı!\n\nKaydedilen: {}",
                 "pe_page": "Sayfa {}",
                 "pe_load_error": "PDF yüklenirken hata oluştu: {}",
+                "pe_delete_all_error": "Hata: Tüm sayfaları silemezsiniz. PDF dosyasında en az bir sayfa kalmalıdır.",
             },
             "en": {
                 # ── Sidebar ──
@@ -380,6 +381,7 @@ class Translator:
                 "pe_extracted": "{} pages extracted!\n\nSaved to: {}",
                 "pe_page": "Page {}",
                 "pe_load_error": "Error loading PDF: {}",
+                "pe_delete_all_error": "Error: You cannot delete all pages. At least one page must remain in the PDF.",
             }
         }
         self.subscribers = []

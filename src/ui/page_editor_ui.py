@@ -426,6 +426,11 @@ class PageEditorUI(ctk.CTkFrame):
         if not has_rotations and not has_deletions:
             messagebox.showinfo(_("info"), _("pe_no_changes"))
             return
+            
+        # Check if all pages are marked for deletion
+        if len(self.deletions) >= len(self.page_widgets):
+            messagebox.showerror(_("error"), _("pe_delete_all_error"))
+            return
         
         # Get output path
         default_name = os.path.splitext(os.path.basename(self.current_file))[0] + "_edited.pdf"

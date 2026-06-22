@@ -134,6 +134,10 @@ def delete_pages(pdf_path, output_path, pages_to_delete, strip_metadata=False):
         writer = PdfWriter()
 
         delete_set = set(pages_to_delete)
+        valid_deletions = {p for p in delete_set if 0 <= p < len(reader.pages)}
+        if len(valid_deletions) >= len(reader.pages):
+            raise ValueError("Bir PDF dosyasındaki tüm sayfalar silinemez. En az bir sayfa kalmalıdır.")
+
         for i, page in enumerate(reader.pages):
             if i not in delete_set:
                 writer.add_page(page)
@@ -231,6 +235,11 @@ def apply_all_edits(pdf_path, output_path, edits, strip_metadata=False):
         new_order = edits.get('new_order', None)
 
         page_sequence = new_order if new_order else range(len(reader.pages))
+
+        # Check if all pages are deleted
+        remaining_pages_count = sum(1 for p in page_sequence if p not in deletions)
+        if remaining_pages_count == 0:
+            raise ValueError("Bir PDF dosyasındaki tüm sayfalar silinemez. En az bir sayfa kalmalıdır.")
 
         for page_num in page_sequence:
             if page_num in deletions:
