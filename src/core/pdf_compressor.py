@@ -121,6 +121,63 @@ def compress_pdf(input_path, output_path, quality=65, max_resolution=1500, grays
         raise Exception(f"Sıkıştırma hatası: {str(e)}")
 
 
+def compress_pdf_rasterize(input_path, output_path, dpi=150, quality=60, grayscale=False):
+    """
+    Compress PDF by rendering pages as images (rasterizing/flattening)
+    and compiling them back into a PDF using Pillow.
+    
+    Args:
+        input_path (str): Path to input PDF
+        output_path (str): Path to output PDF
+        dpi (int): Rendering resolution (default 150)
+        quality (int): JPEG quality (1-100)
+        grayscale (bool): If True, converts pages to black & white
+        
+    Returns:
+        bool: True if successful
+    """
+    validate_pdf_input(input_path)
+    dpi = max(50, min(300, int(dpi)))
+    quality = max(1, min(100, int(quality)))
+    
+    try:
+        import pypdfium2 as pdfium
+        
+        doc = pdfium.PdfDocument(input_path)
+        images = []
+        for i in range(len(doc)):
+            page = doc.get_page(i)
+            # scale = DPI / 72 (PDF points are 1/72 of an inch)
+            scale = dpi / 72.0
+            bitmap = page.render(scale=scale)
+            pil_img = bitmap.to_pil()
+            
+            if grayscale:
+                pil_img = pil_img.convert('L')
+            else:
+                pil_img = pil_img.convert('RGB')
+                
+            images.append(pil_img)
+            page.close()
+        doc.close()
+        
+        if images:
+            images[0].save(
+                output_path,
+                "PDF",
+                resolution=float(dpi),
+                save_all=True,
+                append_images=images[1:],
+                quality=quality
+            )
+            return True
+        return False
+    except Exception as e:
+        logger.error(f"Rasterization compression error: {e}", exc_info=True)
+        raise Exception(f"Görselleştirerek sıkıştırma hatası: {str(e)}")
+
+
+
 def get_file_size(path):
     """Get file size in readable format."""
     if not os.path.exists(path):

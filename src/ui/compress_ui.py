@@ -88,7 +88,17 @@ class CompressUI(ctk.CTkFrame):
             variable=self.grayscale_var,
             font=ctk.CTkFont(size=13)
         )
-        self.grayscale_check.grid(row=2, column=0, pady=(0, 15))
+        self.grayscale_check.grid(row=2, column=0, pady=(0, 10))
+        
+        # Rasterize Checkbox
+        self.rasterize_var = ctk.BooleanVar(value=False)
+        self.rasterize_check = ctk.CTkCheckBox(
+            self.info_frame,
+            text=_("compress_rasterize", "Vektör Sayfaları Görselleştir (Büyük çizimleri küçültür)"),
+            variable=self.rasterize_var,
+            font=ctk.CTkFont(size=13)
+        )
+        self.rasterize_check.grid(row=3, column=0, pady=(0, 15))
         
         # Compress button
         self.btn_compress = ctk.CTkButton(
@@ -100,11 +110,11 @@ class CompressUI(ctk.CTkFrame):
             state="disabled",
             command=self.start_compression
         )
-        self.btn_compress.grid(row=3, column=0, pady=(0, 15))
+        self.btn_compress.grid(row=4, column=0, pady=(0, 15))
         
         # Result frame
         self.result_frame = ctk.CTkFrame(self)
-        self.result_frame.grid(row=3, column=0, sticky="ew", pady=(0, 20))
+        self.result_frame.grid(row=4, column=0, sticky="ew", pady=(0, 20))
         self.result_frame.grid_columnconfigure(0, weight=1)
         
         self.result_label = ctk.CTkLabel(
@@ -132,6 +142,7 @@ class CompressUI(ctk.CTkFrame):
         self.quality_menu.configure(values=list(self._quality_map.values()))
         self.quality_menu.set(self._quality_map.get(current_key, self._quality_map['mid']))
         self.grayscale_check.configure(text=_("compress_gray"))
+        self.rasterize_check.configure(text=_("compress_rasterize"))
         self.btn_compress.configure(text=_("compress_btn"))
         
     def on_file_selected(self, file_path):
@@ -183,24 +194,38 @@ class CompressUI(ctk.CTkFrame):
             def do_compress():
                 quality_key = self._quality_key.get()
                 is_grayscale = self.grayscale_var.get()
+                should_rasterize = self.rasterize_var.get()
 
                 if quality_key == 'low':
                     quality = 30
                     max_res = 800
+                    dpi = 100
                 elif quality_key == 'high':
                     quality = 85
                     max_res = 2500
-                else:  # 'mid' or anything unexpected
+                    dpi = 200
+                else:  # 'mid'
                     quality = 60
                     max_res = 1500
+                    dpi = 150
                     
-                success = compress_pdf(
-                    self.current_file, 
-                    output_path, 
-                    quality=quality, 
-                    max_resolution=max_res, 
-                    grayscale=is_grayscale
-                )
+                if should_rasterize:
+                    from src.core.pdf_compressor import compress_pdf_rasterize
+                    success = compress_pdf_rasterize(
+                        self.current_file,
+                        output_path,
+                        dpi=dpi,
+                        quality=quality,
+                        grayscale=is_grayscale
+                    )
+                else:
+                    success = compress_pdf(
+                        self.current_file, 
+                        output_path, 
+                        quality=quality, 
+                        max_resolution=max_res, 
+                        grayscale=is_grayscale
+                    )
                 if success:
                     original_size = get_file_size(self.current_file)
                     new_size = get_file_size(output_path)
