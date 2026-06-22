@@ -183,9 +183,14 @@ class WatermarkUI(ctk.CTkFrame):
             return
         
         # Build config
+        try:
+            rotation = int(self.rotation_entry.get())
+        except (ValueError, TypeError):
+            rotation = 45
+
         config = {
             'opacity': self.opacity_slider.get() / 100.0,
-            'rotation': int(self.rotation_entry.get() or 45)
+            'rotation': rotation
         }
         
         current_tab = self.tabview.get()
@@ -193,7 +198,12 @@ class WatermarkUI(ctk.CTkFrame):
         if current_tab == self._text_tab_name:
             config['type'] = 'text'
             config['text'] = self.text_input.get() or _("wm_default_text")
-            config['font_size'] = int(self.font_size.get() or 50)
+            try:
+                config['font_size'] = int(self.font_size.get())
+                if config['font_size'] < 1:
+                    config['font_size'] = 50
+            except (ValueError, TypeError):
+                config['font_size'] = 50
             config['color'] = self.selected_color
         else:
             if not self.selected_image_path:
@@ -213,6 +223,11 @@ class WatermarkUI(ctk.CTkFrame):
         )
         
         if output_path:
+            # Check if input and output are the same file
+            if os.path.normpath(os.path.abspath(self.current_file)).lower() == os.path.normpath(os.path.abspath(output_path)).lower():
+                messagebox.showerror(_("error"), _("same_file_error"))
+                return
+
             # Update UI
             self.btn_apply.configure(state="disabled", text=_("processing"))
             self.update()

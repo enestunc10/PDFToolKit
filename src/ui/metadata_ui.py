@@ -18,6 +18,7 @@ class MetadataUI(ctk.CTkFrame):
     def __init__(self, parent):
         super().__init__(parent, fg_color="transparent")
         self.current_file = ""
+        self.worker = None
         self.setup_ui()
         get_translator().subscribe(self.update_texts)
         
@@ -255,32 +256,62 @@ class MetadataUI(ctk.CTkFrame):
         """Save metadata changes."""
         if not self.current_file:
             return
+
+        MAX_FIELD_LEN = 500
+        fields = {
+            'Title':    self.title_input.get(),
+            'Author':   self.author_input.get(),
+            'Subject':  self.subject_input.get(),
+            'Keywords': self.keywords_input.get(),
+            'Creator':  self.creator_input.get(),
+        }
+        for name, value in fields.items():
+            if len(value) > MAX_FIELD_LEN:
+                messagebox.showerror(
+                    _("error"),
+                    f"{name} alanı çok uzun ({len(value)} karakter). "
+                    f"En fazla {MAX_FIELD_LEN} karakter girilebilir."
+                )
+                return
         
-        try:
+        # Disable buttons during background operation
+        self.btn_save.configure(state="disabled", text=_("processing"))
+        self.btn_clear.configure(state="disabled")
+        self.btn_refresh.configure(state="disabled")
+        self.update()
+        
+        from src.core.worker import Worker
+        
+        def run_save():
             import tempfile
             import shutil
             from src.core.pdf_metadata import update_metadata
-            
-            new_metadata = {
-                'Title': self.title_input.get(),
-                'Author': self.author_input.get(),
-                'Subject': self.subject_input.get(),
-                'Keywords': self.keywords_input.get(),
-                'Creator': self.creator_input.get()
-            }
-            
-            # Use TemporaryDirectory for safe temp file handling (avoids race condition)
+
             with tempfile.TemporaryDirectory() as temp_dir:
                 temp_path = os.path.join(temp_dir, 'temp_output.pdf')
-                update_metadata(self.current_file, temp_path, new_metadata)
+                update_metadata(self.current_file, temp_path, fields)
                 shutil.move(temp_path, self.current_file)
-            
+
+        def on_finished(result):
+            self.btn_save.configure(state="normal", text=_("meta_save_changes"))
+            self.btn_clear.configure(state="normal")
+            self.btn_refresh.configure(state="normal")
             messagebox.showinfo(_("success"), _("meta_updated"))
             self.load_metadata()
-            
-        except Exception as e:
-            logger.error(f"Metadata save error: {e}", exc_info=True)
-            messagebox.showerror(_("error"), _("meta_save_error").format(type(e).__name__))
+
+        def on_error(err):
+            self.btn_save.configure(state="normal", text=_("meta_save_changes"))
+            self.btn_clear.configure(state="normal")
+            self.btn_refresh.configure(state="normal")
+            logger.error(f"Metadata save error: {err}", exc_info=True)
+            messagebox.showerror(_("error"), _("meta_save_error").format(err))
+
+        self.worker = Worker(
+            run_save,
+            on_finished=lambda res: self.after(0, lambda: on_finished(res)),
+            on_error=lambda err: self.after(0, lambda: on_error(err))
+        )
+        self.worker.start()
             
     def clear_metadata_confirm(self):
         """Confirm and clear all metadata."""
@@ -293,19 +324,40 @@ class MetadataUI(ctk.CTkFrame):
         )
         
         if result:
-            try:
+            self.btn_save.configure(state="disabled")
+            self.btn_clear.configure(state="disabled", text=_("processing"))
+            self.btn_refresh.configure(state="disabled")
+            self.update()
+            
+            from src.core.worker import Worker
+
+            def run_clear():
                 import tempfile
                 import shutil
                 from src.core.pdf_metadata import clear_metadata
-                
-                # Use TemporaryDirectory for safe temp file handling (avoids race condition)
+
                 with tempfile.TemporaryDirectory() as temp_dir:
                     temp_path = os.path.join(temp_dir, 'temp_output.pdf')
                     clear_metadata(self.current_file, temp_path)
                     shutil.move(temp_path, self.current_file)
-                    
+
+            def on_finished(result):
+                self.btn_save.configure(state="normal")
+                self.btn_clear.configure(state="normal", text=_("meta_clear"))
+                self.btn_refresh.configure(state="normal")
                 messagebox.showinfo(_("success"), _("meta_cleared"))
                 self.load_metadata()
-            except Exception as e:
-                logger.error(f"Metadata clear error: {e}", exc_info=True)
-                messagebox.showerror(_("error"), _("meta_clear_error").format(type(e).__name__))
+
+            def on_error(err):
+                self.btn_save.configure(state="normal")
+                self.btn_clear.configure(state="normal", text=_("meta_clear"))
+                self.btn_refresh.configure(state="normal")
+                logger.error(f"Metadata clear error: {err}", exc_info=True)
+                messagebox.showerror(_("error"), _("meta_clear_error").format(err))
+
+            self.worker = Worker(
+                run_clear,
+                on_finished=lambda res: self.after(0, lambda: on_finished(res)),
+                on_error=lambda err: self.after(0, lambda: on_error(err))
+            )
+            self.worker.start()

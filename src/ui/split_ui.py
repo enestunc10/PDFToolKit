@@ -20,6 +20,7 @@ class SplitUI(ctk.CTkFrame):
         self.input_file = None
         self.page_widgets = []
         self.selected_pages = set()
+        self.worker = None
         self.setup_ui()
         get_translator().subscribe(self.update_texts)
         
@@ -142,9 +143,15 @@ class SplitUI(ctk.CTkFrame):
 
     def load_pdf_pages(self, file_path):
         try:
+            from src.core.safety import validate_pdf_input, validate_page_count, MAX_PREVIEW_PAGES
+            validate_pdf_input(file_path)
+            
             doc = pdfium.PdfDocument(file_path)
+            total_pages = len(doc)
+            validate_page_count(total_pages, MAX_PREVIEW_PAGES, label="PDF (Preview)")
+            
             images = []
-            for i in range(len(doc)):
+            for i in range(total_pages):
                 page = doc.get_page(i)
                 # Lower resolution for fast thumbnail
                 bitmap = page.render(scale=0.2)
@@ -160,7 +167,10 @@ class SplitUI(ctk.CTkFrame):
             # Update UI on main thread
             self.after(0, self.render_pages, images)
         except Exception as e:
-            self.after(0, lambda: messagebox.showerror(_("error"), _("split_page_load_error").format(e)))
+            def on_err():
+                messagebox.showerror(_("error"), _("split_page_load_error").format(e))
+                self.close_file()
+            self.after(0, on_err)
 
     def render_pages(self, images):
         if hasattr(self, 'loading_lbl'):
@@ -169,7 +179,7 @@ class SplitUI(ctk.CTkFrame):
         for widget in self.pages_grid.winfo_children():
             widget.destroy()
             
-        cols = 6 # Max columns per row
+        cols = 6  # Max columns per row
         for i, img in enumerate(images):
             page_num = i + 1
             row = i // cols
@@ -204,9 +214,9 @@ class SplitUI(ctk.CTkFrame):
     def update_thumbnails_ui(self):
         for item in self.page_widgets:
             if item['page_num'] in self.selected_pages:
-                item['frame'].configure(fg_color="#1f6aa5") # Selected Blue theme
+                item['frame'].configure(fg_color="#1f6aa5")  # Selected Blue theme
             else:
-                item['frame'].configure(fg_color="gray25") # Normal Dark
+                item['frame'].configure(fg_color="gray25")   # Normal Dark
                 
     def update_range_input(self):
         if not self.selected_pages:
@@ -243,13 +253,23 @@ class SplitUI(ctk.CTkFrame):
         self.selected_pages.clear()
         if val:
             parts = val.replace(' ', '').split(',')
+            max_pages = len(self.page_widgets)
             for part in parts:
                 try:
                     if '-' in part:
-                        s, e = part.split('-')
-                        self.selected_pages.update(range(int(s), int(e) + 1))
+                        sub = part.split('-', 1)  # max 1 split → "1-2-3" gibi girişlerde güvenli
+                        if len(sub) == 2 and sub[0].isdigit() and sub[1].isdigit():
+                            start_val = int(sub[0])
+                            end_val = int(sub[1])
+                            # Restrict range to actual page numbers to avoid memory exhaustion (OOM)
+                            start_val = max(1, min(max_pages, start_val))
+                            end_val = max(1, min(max_pages, end_val))
+                            if start_val <= end_val:
+                                self.selected_pages.update(range(start_val, end_val + 1))
                     elif part.isdigit():
-                        self.selected_pages.add(int(part))
+                        val_int = int(part)
+                        if 1 <= val_int <= max_pages:
+                            self.selected_pages.add(val_int)
                 except ValueError:
                     pass
         self.update_thumbnails_ui()
@@ -279,19 +299,28 @@ class SplitUI(ctk.CTkFrame):
         output_dir = filedialog.askdirectory(title=_("split_output_folder"))
         
         if output_dir:
-            try:
-                self.btn_split.configure(state="disabled", text=_("processing"))
-                self.update()
-                
-                from src.core.pdf_split import split_pdf
-                success = split_pdf(self.input_file, mode, f"{output_dir}|{param}")
-                
-                if success:
-                    messagebox.showinfo(_("success"), _("split_success").format(output_dir))
-                else:
-                    messagebox.showerror(_("error"), _("split_failed"))
-                    
-            except Exception as e:
-                messagebox.showerror(_("error"), _("error_occurred").format(str(e)))
-            finally:
-                self.btn_split.configure(state="normal", text=_("split_btn"))
+            self.btn_split.configure(state="disabled", text=_("processing"))
+            
+            from src.core.pdf_split import split_pdf
+            from src.core.worker import Worker
+            
+            self.worker = Worker(
+                split_pdf,
+                self.input_file, mode, f"{output_dir}|{param}",
+                on_finished=lambda result: self.after(0, lambda: self.handle_success(result, output_dir)),
+                on_error=lambda err: self.after(0, lambda: self.handle_error(err))
+            )
+            self.worker.start()
+
+    def handle_success(self, success, output_dir):
+        """Handle split completion on UI thread."""
+        self.btn_split.configure(state="normal", text=_("split_btn"))
+        if success:
+            messagebox.showinfo(_("success"), _("split_success").format(output_dir))
+        else:
+            messagebox.showerror(_("error"), _("split_failed"))
+
+    def handle_error(self, error_msg):
+        """Handle split error on UI thread."""
+        self.btn_split.configure(state="normal", text=_("split_btn"))
+        messagebox.showerror(_("error"), _("error_occurred").format(error_msg))

@@ -3,39 +3,53 @@ from sumy.nlp.tokenizers import Tokenizer
 from sumy.summarizers.lsa import LsaSummarizer
 from sumy.nlp.stemmers import Stemmer
 from sumy.utils import get_stop_words
-from PyPDF2 import PdfReader
+from pypdf import PdfReader
 import nltk
 import logging
+from src.core.safety import (
+    MAX_PDF_PAGES,
+    MAX_SUMMARY_TEXT_CHARS,
+    validate_page_count,
+    validate_pdf_input,
+)
 
 logger = logging.getLogger(__name__)
 
 def ensure_nltk_data():
     """
-    Checks for required NLTK data and downloads if missing.
+    Checks for required NLTK data without downloading at runtime.
     """
+    missing = []
     try:
         nltk.data.find('tokenizers/punkt')
     except LookupError:
-        logger.info("Downloading NLTK 'punkt' data...")
-        nltk.download('punkt')
+        missing.append("punkt")
         
     try:
         nltk.data.find('tokenizers/punkt_tab')
     except LookupError:
-        # Newer versions of NLTK/sumy might need this
-        try:
-            nltk.download('punkt_tab')
-        except Exception as e:
-            logger.debug(f"punkt_tab download skipped: {e}")
+        missing.append("punkt_tab")
+
+    if missing:
+        raise RuntimeError(
+            "Required NLTK data is missing: "
+            + ", ".join(missing)
+            + ". Install it during setup; runtime downloads are disabled."
+        )
 
 def extract_text_from_pdf(pdf_path):
     try:
+        validate_pdf_input(pdf_path)
         reader = PdfReader(pdf_path)
+        validate_page_count(len(reader.pages), MAX_PDF_PAGES)
         text = ""
         for page in reader.pages:
             extracted = page.extract_text()
             if extracted:
                 text += extracted + "\n"
+                if len(text) >= MAX_SUMMARY_TEXT_CHARS:
+                    logger.warning("Summary input text truncated at safety limit.")
+                    return text[:MAX_SUMMARY_TEXT_CHARS]
         return text
     except Exception as e:
         logger.error(f"Text extraction error: {e}")
@@ -53,7 +67,10 @@ def summarize_pdf(input_path, length_mode="medium", language="english"):
     Returns:
         str: Summary text.
     """
-    ensure_nltk_data()
+    try:
+        ensure_nltk_data()
+    except RuntimeError as e:
+        return str(e)
     
     text = extract_text_from_pdf(input_path)
     if not text or not text.strip():

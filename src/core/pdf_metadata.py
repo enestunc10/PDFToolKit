@@ -3,7 +3,7 @@ PDF Metadata Module
 Handles reading, updating, and clearing PDF metadata information.
 """
 
-from PyPDF2 import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter
 from datetime import datetime
 import os
 
@@ -48,39 +48,40 @@ def get_metadata(pdf_path):
         dict: Dictionary containing metadata fields
     """
     try:
-        reader = PdfReader(pdf_path)
-        metadata = reader.metadata
-        
-        if not metadata:
-            return {
-                'Title': '',
-                'Author': '',
-                'Subject': '',
-                'Keywords': '',
-                'Creator': '',
-                'Producer': '',
-                'CreationDate': '',
-                'ModDate': ''
+        with open(pdf_path, 'rb') as f:
+            reader = PdfReader(f)
+            metadata = reader.metadata
+            
+            if not metadata:
+                return {
+                    'Title': '',
+                    'Author': '',
+                    'Subject': '',
+                    'Keywords': '',
+                    'Creator': '',
+                    'Producer': '',
+                    'CreationDate': '',
+                    'ModDate': ''
+                }
+            
+            # Extract metadata fields
+            result = {
+                'Title': metadata.get('/Title', ''),
+                'Author': metadata.get('/Author', ''),
+                'Subject': metadata.get('/Subject', ''),
+                'Keywords': metadata.get('/Keywords', ''),
+                'Creator': metadata.get('/Creator', ''),
+                'Producer': metadata.get('/Producer', ''),
+                'CreationDate': format_pdf_date(metadata.get('/CreationDate', '')),
+                'ModDate': format_pdf_date(metadata.get('/ModDate', ''))
             }
-        
-        # Extract metadata fields
-        result = {
-            'Title': metadata.get('/Title', ''),
-            'Author': metadata.get('/Author', ''),
-            'Subject': metadata.get('/Subject', ''),
-            'Keywords': metadata.get('/Keywords', ''),
-            'Creator': metadata.get('/Creator', ''),
-            'Producer': metadata.get('/Producer', ''),
-            'CreationDate': format_pdf_date(metadata.get('/CreationDate', '')),
-            'ModDate': format_pdf_date(metadata.get('/ModDate', ''))
-        }
-        
-        # Convert None to empty string
-        for key in result:
-            if result[key] is None:
-                result[key] = ''
-        
-        return result
+            
+            # Convert None to empty string
+            for key in result:
+                if result[key] is None:
+                    result[key] = ''
+            
+            return result
         
     except Exception as e:
         raise Exception(f"Metadata okuma hatası: {str(e)}")
@@ -100,47 +101,48 @@ def update_metadata(input_path, output_path, metadata_dict):
         bool: True if successful
     """
     try:
-        reader = PdfReader(input_path)
-        writer = PdfWriter()
-        
-        # Copy all pages
-        for page in reader.pages:
-            writer.add_page(page)
-        
-        # Update metadata
-        metadata = {}
-        
-        if metadata_dict.get('Title'):
-            metadata['/Title'] = metadata_dict['Title']
-        if metadata_dict.get('Author'):
-            metadata['/Author'] = metadata_dict['Author']
-        if metadata_dict.get('Subject'):
-            metadata['/Subject'] = metadata_dict['Subject']
-        if metadata_dict.get('Keywords'):
-            metadata['/Keywords'] = metadata_dict['Keywords']
-        if metadata_dict.get('Creator'):
-            metadata['/Creator'] = metadata_dict['Creator']
-        
-        # Always set Producer to our app
-        metadata['/Producer'] = 'PDFToolKit'
-        
-        # Set modification date to now
-        now = datetime.now().strftime('D:%Y%m%d%H%M%S')
-        metadata['/ModDate'] = now
-        
-        # Preserve creation date if exists
-        if reader.metadata and reader.metadata.get('/CreationDate'):
-            metadata['/CreationDate'] = reader.metadata['/CreationDate']
-        else:
-            metadata['/CreationDate'] = now
-        
-        writer.add_metadata(metadata)
-        
-        # Write to file
-        with open(output_path, 'wb') as output_file:
-            writer.write(output_file)
-        
-        return True
+        with open(input_path, 'rb') as f:
+            reader = PdfReader(f)
+            writer = PdfWriter()
+            
+            # Copy all pages
+            for page in reader.pages:
+                writer.add_page(page)
+            
+            # Update metadata
+            metadata = {}
+            
+            if metadata_dict.get('Title'):
+                metadata['/Title'] = metadata_dict['Title']
+            if metadata_dict.get('Author'):
+                metadata['/Author'] = metadata_dict['Author']
+            if metadata_dict.get('Subject'):
+                metadata['/Subject'] = metadata_dict['Subject']
+            if metadata_dict.get('Keywords'):
+                metadata['/Keywords'] = metadata_dict['Keywords']
+            if metadata_dict.get('Creator'):
+                metadata['/Creator'] = metadata_dict['Creator']
+            
+            # Always set Producer to our app
+            metadata['/Producer'] = 'PDFToolKit'
+            
+            # Set modification date to now
+            now = datetime.now().strftime('D:%Y%m%d%H%M%S')
+            metadata['/ModDate'] = now
+            
+            # Preserve creation date if exists
+            if reader.metadata and reader.metadata.get('/CreationDate'):
+                metadata['/CreationDate'] = reader.metadata['/CreationDate']
+            else:
+                metadata['/CreationDate'] = now
+            
+            writer.add_metadata(metadata)
+            
+            # Write to file
+            with open(output_path, 'wb') as output_file:
+                writer.write(output_file)
+            
+            return True
         
     except Exception as e:
         raise Exception(f"Metadata güncelleme hatası: {str(e)}")
@@ -158,28 +160,29 @@ def clear_metadata(input_path, output_path):
         bool: True if successful
     """
     try:
-        reader = PdfReader(input_path)
-        writer = PdfWriter()
-        
-        # Copy all pages
-        for page in reader.pages:
-            writer.add_page(page)
-        
-        # Add minimal metadata (only Producer and dates)
-        now = datetime.now().strftime('D:%Y%m%d%H%M%S')
-        metadata = {
-            '/Producer': 'PDFToolKit',
-            '/CreationDate': now,
-            '/ModDate': now
-        }
-        
-        writer.add_metadata(metadata)
-        
-        # Write to file
-        with open(output_path, 'wb') as output_file:
-            writer.write(output_file)
-        
-        return True
+        with open(input_path, 'rb') as f:
+            reader = PdfReader(f)
+            writer = PdfWriter()
+            
+            # Copy all pages
+            for page in reader.pages:
+                writer.add_page(page)
+            
+            # Add minimal metadata (only Producer and dates)
+            now = datetime.now().strftime('D:%Y%m%d%H%M%S')
+            metadata = {
+                '/Producer': 'PDFToolKit',
+                '/CreationDate': now,
+                '/ModDate': now
+            }
+            
+            writer.add_metadata(metadata)
+            
+            # Write to file
+            with open(output_path, 'wb') as output_file:
+                writer.write(output_file)
+            
+            return True
         
     except Exception as e:
         raise Exception(f"Metadata temizleme hatası: {str(e)}")
@@ -196,17 +199,18 @@ def get_pdf_info(pdf_path):
         dict: Dictionary containing PDF info (pages, size, etc.)
     """
     try:
-        reader = PdfReader(pdf_path)
-        file_size = os.path.getsize(pdf_path)
-        
-        info = {
-            'pages': len(reader.pages),
-            'size': file_size,
-            'size_formatted': format_file_size(file_size),
-            'encrypted': reader.is_encrypted
-        }
-        
-        return info
+        with open(pdf_path, 'rb') as f:
+            reader = PdfReader(f)
+            file_size = os.path.getsize(pdf_path)
+            
+            info = {
+                'pages': len(reader.pages),
+                'size': file_size,
+                'size_formatted': format_file_size(file_size),
+                'encrypted': reader.is_encrypted
+            }
+            
+            return info
         
     except Exception as e:
         raise Exception(f"PDF bilgisi okuma hatası: {str(e)}")

@@ -1,6 +1,6 @@
 """
 PDF Watermark Module
-Uses ReportLab (BSD License) and PyPDF2 for watermark generation and application.
+Uses ReportLab (BSD License) and pypdf for watermark generation and application.
 ReportLab supports transparency properly for watermarks.
 """
 
@@ -9,12 +9,17 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.colors import Color
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from PyPDF2 import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter
 import os
 import tempfile
 import io
 import math
 import logging
+from src.core.safety import (
+    validate_pdf_input,
+    validate_image_input,
+    MAX_IMAGE_PIXELS,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +116,16 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
         c.restoreState()
         
     elif image_path and os.path.exists(image_path):
+        # Validate image before loading into ReportLab
+        validate_image_input(image_path)
+        from PIL import Image as _PILImage
+        with _PILImage.open(image_path) as _probe:
+            w_px, h_px = _probe.size
+        if w_px * h_px > MAX_IMAGE_PIXELS:
+            raise ValueError(
+                f"Görsel çok büyük ({w_px}x{h_px} px). "
+                f"Maksimum {MAX_IMAGE_PIXELS:,} piksel izin veriliyor."
+            )
         # Draw image watermark
         from reportlab.lib.utils import ImageReader
         
@@ -171,6 +186,7 @@ def add_watermark(input_path, output_path, watermark_config):
         bool: True if successful
     """
     try:
+        validate_pdf_input(input_path)
         reader = PdfReader(input_path)
         writer = PdfWriter()
         

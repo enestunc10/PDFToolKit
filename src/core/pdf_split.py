@@ -1,6 +1,7 @@
-from PyPDF2 import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter
 import os
 import logging
+from src.core.safety import validate_pdf_input, validate_page_count, MAX_PDF_PAGES
 
 logger = logging.getLogger(__name__)
 
@@ -13,11 +14,14 @@ def parse_range(range_str, max_pages):
     for part in parts:
         part = part.strip()
         if '-' in part:
-            start, end = map(int, part.split('-'))
+            sub = part.split('-', 1)  # max 1 split → "1-2-3" gibi hatalı giriş güvenle ele alınır
+            if len(sub) != 2 or not sub[0].isdigit() or not sub[1].isdigit():
+                continue  # Geçersiz aralığı atla, crash'e izin verme
+            start_n, end_n = int(sub[0]), int(sub[1])
             # Adjust for 0-index and bounds
-            start = max(1, start) - 1
-            end = min(max_pages, end) - 1
-            for i in range(start, end + 1):
+            start_n = max(1, start_n) - 1
+            end_n = min(max_pages, end_n) - 1
+            for i in range(start_n, end_n + 1):
                 pages.add(i)
         else:
             if part.isdigit():
@@ -41,14 +45,22 @@ def split_pdf(input_path, mode, output_param):
         bool: True if successful.
     """
     try:
+        validate_pdf_input(input_path)
         reader = PdfReader(input_path)
         total_pages = len(reader.pages)
+        validate_page_count(total_pages, MAX_PDF_PAGES)
         
-        output_dir, param = output_param.split('|')
+        parts = output_param.split('|', 1)  # max 1 split → fazladan '|' olan yollarda güvenli
+        if len(parts) != 2:
+            raise ValueError("output_param '|' ayırıcısı içermelidir (örn. 'output_dir|range').")
+        output_dir, param = parts
         base_name = os.path.splitext(os.path.basename(input_path))[0]
         
         if mode == "range":
             pages_to_extract = parse_range(param, total_pages)
+            if not pages_to_extract:  # Geçersiz/boş aralık → sessizce boş PDF oluşturmak yerine hata dön
+                logger.warning(f"parse_range bos liste donurdu, param={param!r}")
+                return False
             writer = PdfWriter()
             for p in pages_to_extract:
                 writer.add_page(reader.pages[p])

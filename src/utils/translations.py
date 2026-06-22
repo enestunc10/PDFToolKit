@@ -2,8 +2,10 @@
 Localization/Translation Manager
 """
 
-import json
 import os
+import logging
+
+logger = logging.getLogger(__name__)
 
 class Translator:
     def __init__(self):
@@ -18,8 +20,6 @@ class Translator:
                 "nav_img2pdf": "🖼 Görüntüyü PDF Yap",
                 "nav_compress": "📉 PDF Sıkıştır",
                 "nav_watermark": "💧 Filigran (Watermark)",
-                "nav_lock": "🔒 PDF Şifrele",
-                "nav_unlock": "🔓 PDF Şifre Çöz",
                 "nav_metadata": "📋 Meta Veri",
                 "nav_page_editor": "📑 Sayfa Düzenleyici",
                 "toggle_theme": "🌓 Tema Değiştir",
@@ -34,6 +34,7 @@ class Translator:
                 "error_occurred": "Bir hata oluştu:\n{}",
                 "pdf_files": "PDF dosyaları (.pdf)",
                 "confirmation": "Onay",
+                "same_file_error": "Hata: Çıktı dosyası ile kaynak dosya aynı olamaz. Lütfen farklı bir isim veya konum seçin.",
 
                 # ── Drop Zone ──
                 "dz_drag_drop": "Dosyayı sürükleyip bırakın",
@@ -141,24 +142,6 @@ class Translator:
                 "wm_success": "Filigran eklendi!\n\nKaydedilen: {}",
                 "wm_select_image_warning": "Lütfen bir resim seçin.",
 
-                # ── Lock ──
-                "lock_title": "🔒 PDF Şifrele (Parola Koruması)",
-                "lock_password": "Şifre:",
-                "lock_password_placeholder": "Şifre girin...",
-                "lock_show_password": "Şifreyi Göster",
-                "lock_btn": "🔒 PDF'i Kilitle",
-                "lock_enter_password": "Lütfen bir şifre girin.",
-                "lock_success": "PDF başarıyla şifrelendi!\n\nKaydedilen: {}",
-
-                # ── Unlock ──
-                "unlock_title": "🔓 PDF Şifre Çöz (Parola Kaldır)",
-                "unlock_file_type": "Kilitli PDF (.pdf)",
-                "unlock_current_password": "Mevcut Şifre:",
-                "unlock_password_placeholder": "Mevcut şifreyi girin...",
-                "unlock_show_password": "Şifreyi Göster",
-                "unlock_btn": "🔓 PDF Kilidini Aç",
-                "unlock_enter_password": "Lütfen mevcut şifreyi girin.",
-                "unlock_success": "PDF kilidi kaldırıldı!\n\nKaydedilen: {}",
 
                 # ── Metadata ──
                 "meta_title": "📋 PDF Metadata",
@@ -221,8 +204,6 @@ class Translator:
                 "nav_img2pdf": "🖼 Image to PDF",
                 "nav_compress": "📉 Compress PDF",
                 "nav_watermark": "💧 Watermark",
-                "nav_lock": "🔒 Lock PDF",
-                "nav_unlock": "🔓 Unlock PDF",
                 "nav_metadata": "📋 Metadata",
                 "nav_page_editor": "📑 Page Editor",
                 "toggle_theme": "🌓 Toggle Theme",
@@ -237,6 +218,7 @@ class Translator:
                 "error_occurred": "An error occurred:\n{}",
                 "pdf_files": "PDF files (.pdf)",
                 "confirmation": "Confirmation",
+                "same_file_error": "Error: Output file cannot be the same as the input file. Please choose a different name or location.",
 
                 # ── Drop Zone ──
                 "dz_drag_drop": "Drag and drop file here",
@@ -344,24 +326,6 @@ class Translator:
                 "wm_success": "Watermark added!\n\nSaved to: {}",
                 "wm_select_image_warning": "Please select an image.",
 
-                # ── Lock ──
-                "lock_title": "🔒 Lock PDF (Password Protection)",
-                "lock_password": "Password:",
-                "lock_password_placeholder": "Enter password...",
-                "lock_show_password": "Show Password",
-                "lock_btn": "🔒 Lock PDF",
-                "lock_enter_password": "Please enter a password.",
-                "lock_success": "PDF encrypted successfully!\n\nSaved to: {}",
-
-                # ── Unlock ──
-                "unlock_title": "🔓 Unlock PDF (Remove Password)",
-                "unlock_file_type": "Locked PDF (.pdf)",
-                "unlock_current_password": "Current Password:",
-                "unlock_password_placeholder": "Enter current password...",
-                "unlock_show_password": "Show Password",
-                "unlock_btn": "🔓 Unlock PDF",
-                "unlock_enter_password": "Please enter the current password.",
-                "unlock_success": "PDF unlocked!\n\nSaved to: {}",
 
                 # ── Metadata ──
                 "meta_title": "📋 PDF Metadata",
@@ -435,7 +399,7 @@ class Translator:
             try:
                 callback()
             except Exception as e:
-                print(f"Error notifying subscriber: {e}")
+                logger.warning(f"Error notifying subscriber: {e}")
 
 # Global translator instance
 _translator = Translator()

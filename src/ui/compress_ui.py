@@ -54,18 +54,30 @@ class CompressUI(ctk.CTkFrame):
         self.file_info_label.grid(row=0, column=0, pady=15)
         
         # Compression level selector
-        self.quality_var = ctk.StringVar(value=_("compress_mid", "Orta (Önerilen)"))
+        # Quality selector — internal key is always 'low' / 'mid' / 'high'
+        self._quality_map = {
+            'high': _("compress_high", "Yüksek (Daha yüksek kalite)"),
+            'mid':  _("compress_mid",  "Orta (Önerilen)"),
+            'low':  _("compress_low",  "Düşük (Daha küçük dosya)"),
+        }
+        self._quality_key = ctk.StringVar(value='mid')
+
+        def _on_quality_change(label):
+            # Reverse-lookup: label → key
+            for k, v in self._quality_map.items():
+                if v == label:
+                    self._quality_key.set(k)
+                    return
+
         self.quality_menu = ctk.CTkOptionMenu(
             self.info_frame,
-            values=[
-                _("compress_high", "Yüksek (Daha yüksek kalite)"),
-                _("compress_mid", "Orta (Önerilen)"),
-                _("compress_low", "Düşük (Daha küçük dosya)")
-            ],
-            variable=self.quality_var,
+            values=list(self._quality_map.values()),
+            variable=ctk.StringVar(value=self._quality_map['mid']),
+            command=_on_quality_change,
             width=200,
             font=ctk.CTkFont(size=13)
         )
+        self._quality_menu_strvar = self.quality_menu.cget('variable')
         self.quality_menu.grid(row=1, column=0, pady=(0, 10))
         
         # Grayscale Checkbox
@@ -110,14 +122,16 @@ class CompressUI(ctk.CTkFrame):
         self.header.configure(text=_("compress_title"))
         self.drop_zone.file_type_label = _("compress_drop")
         self.drop_zone.hint_label.configure(text=_("dz_accepted").format(self.drop_zone.file_type_label))
-        self.quality_menu.configure(values=[
-            _("compress_high"),
-            _("compress_mid"),
-            _("compress_low")
-        ])
-        self.quality_var.set(_("compress_mid"))
+        # Rebuild label map with new translations
+        current_key = self._quality_key.get()
+        self._quality_map = {
+            'high': _("compress_high"),
+            'mid':  _("compress_mid"),
+            'low':  _("compress_low"),
+        }
+        self.quality_menu.configure(values=list(self._quality_map.values()))
+        self.quality_menu.set(self._quality_map.get(current_key, self._quality_map['mid']))
         self.grayscale_check.configure(text=_("compress_gray"))
-        self.btn_compress.configure(text=_("compress_btn"))
         self.btn_compress.configure(text=_("compress_btn"))
         
     def on_file_selected(self, file_path):
@@ -153,6 +167,11 @@ class CompressUI(ctk.CTkFrame):
         )
         
         if output_path:
+            # Check if input and output are the same file
+            if os.path.normpath(os.path.abspath(self.current_file)).lower() == os.path.normpath(os.path.abspath(output_path)).lower():
+                messagebox.showerror(_("error"), _("same_file_error"))
+                return
+                
             # Update UI
             self.btn_compress.configure(state="disabled", text=_("compressing", "Sıkıştırılıyor..."))
             self.update()
@@ -162,19 +181,18 @@ class CompressUI(ctk.CTkFrame):
             from src.core.worker import Worker
             
             def do_compress():
-                quality_str = self.quality_var.get()
+                quality_key = self._quality_key.get()
                 is_grayscale = self.grayscale_var.get()
-                
-                # Default to mid
-                quality = 60
-                max_res = 1500
-                
-                if _("compress_low") in quality_str or "Düşük" in quality_str or "Low" in quality_str:
+
+                if quality_key == 'low':
                     quality = 30
                     max_res = 800
-                elif _("compress_high") in quality_str or "Yüksek" in quality_str or "High" in quality_str:
+                elif quality_key == 'high':
                     quality = 85
                     max_res = 2500
+                else:  # 'mid' or anything unexpected
+                    quality = 60
+                    max_res = 1500
                     
                 success = compress_pdf(
                     self.current_file, 

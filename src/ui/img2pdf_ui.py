@@ -307,34 +307,49 @@ class Img2PdfUI(ctk.CTkFrame):
             self.add_file_item(path)
     
     def start_convert(self):
-        """Start the conversion process."""
+        """Start the conversion process in a background thread."""
         if not self.file_list_data:
             messagebox.showwarning(_("warning"), _("img2pdf_warning"))
             return
-        
+
         page_size = self.size_combo.get()
-        
+
         save_path = filedialog.asksaveasfilename(
             title=_("img2pdf_save_title"),
             defaultextension=".pdf",
             filetypes=[("PDF Files", "*.pdf")]
         )
-        
-        if save_path:
-            try:
-                self.btn_convert.configure(state="disabled", text=_("img2pdf_converting"))
-                self.update()
-                
-                from src.core.img_to_pdf import convert_images_to_pdf
-                success = convert_images_to_pdf(self.file_list_data, page_size, save_path)
-                
-                if success:
-                    messagebox.showinfo(_("success"), _("img2pdf_success").format(save_path))
-                    self.clear_all()
-                else:
-                    messagebox.showerror(_("error"), _("img2pdf_failed"))
-                    
-            except Exception as e:
-                messagebox.showerror(_("error"), _("error_occurred").format(str(e)))
-            finally:
-                self.btn_convert.configure(state="normal", text=_("img2pdf_convert"))
+
+        if not save_path:
+            return
+
+        from src.core.img_to_pdf import convert_images_to_pdf
+        from src.core.worker import Worker
+
+        # Snapshot the list so drag-reorder during conversion doesn’t affect it
+        file_snapshot = list(self.file_list_data)
+
+        self.btn_convert.configure(state="disabled", text=_("img2pdf_converting"))
+        self.update()
+
+        def do_convert():
+            return convert_images_to_pdf(file_snapshot, page_size, save_path)
+
+        def on_done(success):
+            self.btn_convert.configure(state="normal", text=_("img2pdf_convert"))
+            if success:
+                messagebox.showinfo(_("success"), _("img2pdf_success").format(save_path))
+                self.clear_all()
+            else:
+                messagebox.showerror(_("error"), _("img2pdf_failed"))
+
+        def on_error(err):
+            self.btn_convert.configure(state="normal", text=_("img2pdf_convert"))
+            messagebox.showerror(_("error"), _("error_occurred").format(err))
+
+        self._worker = Worker(
+            do_convert,
+            on_finished=lambda result: self.after(0, lambda: on_done(result)),
+            on_error=lambda err: self.after(0, lambda: on_error(err))
+        )
+        self._worker.start()

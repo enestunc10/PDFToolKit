@@ -14,10 +14,6 @@ class MainWindow(TkinterDnD.Tk):
     def __init__(self):
         super().__init__()
         
-        # Apply CustomTkinter appearance to this window
-        ctk.set_appearance_mode("dark")
-        ctk.set_default_color_theme("blue")
-        
         # Window configuration
         self.title("Advanced Offline PDF Toolkit")
         self.geometry("1200x800")
@@ -40,8 +36,6 @@ class MainWindow(TkinterDnD.Tk):
             ("nav_img2pdf", "img2pdf"),
             ("nav_compress", "compress"),
             ("nav_watermark", "watermark"),
-            ("nav_lock", "lock"),
-            ("nav_unlock", "unlock"),
             ("nav_metadata", "metadata"),
             ("nav_page_editor", "page_editor"),
         ]
@@ -185,12 +179,6 @@ class MainWindow(TkinterDnD.Tk):
         elif page_key == "watermark":
             from src.ui.watermark_ui import WatermarkUI
             return WatermarkUI(self.content_frame)
-        elif page_key == "lock":
-            from src.ui.lock_ui import LockUI
-            return LockUI(self.content_frame)
-        elif page_key == "unlock":
-            from src.ui.unlock_ui import UnlockUI
-            return UnlockUI(self.content_frame)
         elif page_key == "metadata":
             from src.ui.metadata_ui import MetadataUI
             return MetadataUI(self.content_frame)

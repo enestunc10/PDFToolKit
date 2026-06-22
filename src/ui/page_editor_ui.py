@@ -5,7 +5,7 @@ Page Editor UI - CustomTkinter
 import customtkinter as ctk
 from tkinter import filedialog, messagebox
 import os
-# removed
+import pypdfium2 as pdfium
 from PIL import Image
 import threading
 from src.ui.drop_zone_widget import DropZoneWidget
@@ -108,7 +108,7 @@ class PageCardWidget(ctk.CTkFrame):
         """Update visual style based on state."""
         if self.is_deleted:
             self.configure(fg_color=("#442222"), border_width=2, border_color="red")
-            self.img_label.configure(self, fg_color="red") # visual hint
+            self.img_label.configure(fg_color="red") # visual hint
         elif self.is_selected:
             self.configure(fg_color=("#1f6aa5"), border_width=2, border_color="#0088ff")
         else:
@@ -124,6 +124,8 @@ class PageEditorUI(ctk.CTkFrame):
         self.page_widgets = []
         self.rotations = {}
         self.deletions = set()
+        self.strip_metadata_var = ctk.BooleanVar(value=False)
+        self.worker = None
         self.setup_ui()
         get_translator().subscribe(self.update_texts)
         
@@ -194,6 +196,16 @@ class PageEditorUI(ctk.CTkFrame):
             text_color="gray"
         )
         self.status_label.pack(side="left")
+
+        # Metadata strip checkbox
+        self.strip_metadata_check = ctk.CTkCheckBox(
+            self.bottom_bar,
+            text=_("pe_strip_metadata", "Metadata'yı temizle"),
+            variable=self.strip_metadata_var,
+            font=ctk.CTkFont(size=12),
+            width=20
+        )
+        self.strip_metadata_check.pack(side="left", padx=(15, 0))
         
         self.btn_save = ctk.CTkButton(
             self.bottom_bar,
@@ -233,6 +245,7 @@ class PageEditorUI(ctk.CTkFrame):
         self.btn_save.configure(text=_("pe_save"))
         self.btn_reset.configure(text=_("pe_reset"))
         self.btn_extract.configure(text=_("pe_extract"))
+        self.strip_metadata_check.configure(text=_("pe_strip_metadata", "Metadata'yı temizle"))
         
     def on_file_selected(self, file_path):
         """Handle file selection."""
@@ -279,14 +292,19 @@ class PageEditorUI(ctk.CTkFrame):
         
     def _load_pdf_task(self, file_path):
         try:
-            doc = None(file_path)
+            from src.core.safety import validate_pdf_input, validate_page_count, MAX_PREVIEW_PAGES
+            validate_pdf_input(file_path)
+            
+            doc = pdfium.PdfDocument(file_path)
+            total_pages = len(doc)
+            validate_page_count(total_pages, MAX_PREVIEW_PAGES, label="PDF (Preview)")
+            
             images_data = [] # List of tuples: (ctk_img, pil_img)
-            for i in range(len(doc)):
-                page = doc.load_page(i)
-                # Lower resolution for thumbnail
-                pix = page.get_pixmap(matrix=None(0.2, 0.2)) 
-                mode = "RGBA" if pix.alpha else "RGB"
-                img = Image.frombytes(mode, [pix.width, pix.height], pix.samples)
+            for i in range(total_pages):
+                page = doc.get_page(i)
+                # Lower resolution for fast thumbnail
+                bitmap = page.render(scale=0.2)
+                img = bitmap.to_pil()
                 
                 # Resize proportionally to fit nicely
                 w, h = img.size
@@ -302,7 +320,10 @@ class PageEditorUI(ctk.CTkFrame):
             # Update UI on main thread
             self.after(0, self._render_pages, images_data)
         except Exception as e:
-            self.after(0, lambda: messagebox.showerror(_("error"), _("pe_load_error").format(e)))
+            def on_err():
+                messagebox.showerror(_("error"), _("pe_load_error").format(e))
+                self.close_file()
+            self.after(0, on_err)
 
     def _render_pages(self, images_data):
         if not self.current_file:
@@ -417,11 +438,20 @@ class PageEditorUI(ctk.CTkFrame):
         )
         
         if output_path:
+            # Check if input and output are the same file
+            if os.path.normpath(os.path.abspath(self.current_file)).lower() == os.path.normpath(os.path.abspath(output_path)).lower():
+                messagebox.showerror(_("error"), _("same_file_error"))
+                return
+
             try:
                 self.btn_save.configure(state="disabled", text=_("pe_saving"))
+                self.btn_extract.configure(state="disabled")
+                self.btn_reset.configure(state="disabled")
+                self.btn_close_file.configure(state="disabled")
                 self.update()
                 
                 from src.core.pdf_page_editor import apply_all_edits
+                from src.core.worker import Worker
                 
                 # Clean rotations (remove 0s)
                 clean_rotations = {k: v for k, v in self.rotations.items() if v != 0}
@@ -432,18 +462,39 @@ class PageEditorUI(ctk.CTkFrame):
                     'deletions': list(self.deletions)
                 }
                 
-                apply_all_edits(
+                strip = self.strip_metadata_var.get()
+
+                def on_finished(result):
+                    self.btn_save.configure(state="normal", text=_("pe_save"))
+                    self.btn_extract.configure(state="normal")
+                    self.btn_reset.configure(state="normal")
+                    self.btn_close_file.configure(state="normal")
+                    messagebox.showinfo(_("success"), _("pe_success").format(output_path))
+                    
+                def on_error(err):
+                    self.btn_save.configure(state="normal", text=_("pe_save"))
+                    self.btn_extract.configure(state="normal")
+                    self.btn_reset.configure(state="normal")
+                    self.btn_close_file.configure(state="normal")
+                    messagebox.showerror(_("error"), _("error_occurred").format(err))
+
+                self.worker = Worker(
+                    apply_all_edits,
                     self.current_file,
                     output_path,
-                    edits
+                    edits,
+                    strip_metadata=strip,
+                    on_finished=lambda res: self.after(0, lambda: on_finished(res)),
+                    on_error=lambda err: self.after(0, lambda: on_error(err))
                 )
-                
-                messagebox.showinfo(_("success"), _("pe_success").format(output_path))
+                self.worker.start()
                 
             except Exception as e:
-                messagebox.showerror(_("error"), _("error_occurred").format(str(e)))
-            finally:
                 self.btn_save.configure(state="normal", text=_("pe_save"))
+                self.btn_extract.configure(state="normal")
+                self.btn_reset.configure(state="normal")
+                self.btn_close_file.configure(state="normal")
+                messagebox.showerror(_("error"), _("error_occurred").format(str(e)))
                 
     def extract_selected(self):
         """Extract selected pages to a new PDF."""
@@ -468,9 +519,49 @@ class PageEditorUI(ctk.CTkFrame):
         )
         
         if output_path:
+            # Check if input and output are the same file
+            if os.path.normpath(os.path.abspath(self.current_file)).lower() == os.path.normpath(os.path.abspath(output_path)).lower():
+                messagebox.showerror(_("error"), _("same_file_error"))
+                return
+
             try:
+                self.btn_save.configure(state="disabled")
+                self.btn_extract.configure(state="disabled", text=_("processing"))
+                self.btn_reset.configure(state="disabled")
+                self.btn_close_file.configure(state="disabled")
+                self.update()
+                
                 from src.core.pdf_page_editor import extract_pages
-                extract_pages(self.current_file, output_path, selected)
-                messagebox.showinfo(_("success"), _("pe_extracted").format(len(selected), output_path))
+                from src.core.worker import Worker
+                
+                strip = self.strip_metadata_var.get()
+                
+                def on_finished(result):
+                    self.btn_save.configure(state="normal")
+                    self.btn_extract.configure(state="normal", text=_("pe_extract"))
+                    self.btn_reset.configure(state="normal")
+                    self.btn_close_file.configure(state="normal")
+                    messagebox.showinfo(_("success"), _("pe_extracted").format(len(selected), output_path))
+                    
+                def on_error(err):
+                    self.btn_save.configure(state="normal")
+                    self.btn_extract.configure(state="normal", text=_("pe_extract"))
+                    self.btn_reset.configure(state="normal")
+                    self.btn_close_file.configure(state="normal")
+                    messagebox.showerror(_("error"), _("error_occurred").format(err))
+
+                self.worker = Worker(
+                    extract_pages,
+                    self.current_file, output_path, selected,
+                    strip_metadata=strip,
+                    on_finished=lambda res: self.after(0, lambda: on_finished(res)),
+                    on_error=lambda err: self.after(0, lambda: on_error(err))
+                )
+                self.worker.start()
+                
             except Exception as e:
+                self.btn_save.configure(state="normal")
+                self.btn_extract.configure(state="normal", text=_("pe_extract"))
+                self.btn_reset.configure(state="normal")
+                self.btn_close_file.configure(state="normal")
                 messagebox.showerror(_("error"), _("error_occurred").format(str(e)))

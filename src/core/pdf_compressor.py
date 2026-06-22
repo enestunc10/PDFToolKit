@@ -7,6 +7,7 @@ from pypdf import PdfReader, PdfWriter
 from PIL import Image as PILImage
 import os
 import logging
+from src.core.safety import validate_pdf_input, validate_page_count, MAX_PDF_PAGES
 
 logger = logging.getLogger(__name__)
 
@@ -24,8 +25,14 @@ def compress_pdf(input_path, output_path, quality=65, max_resolution=1500, grays
     Returns:
         bool: True if successful
     """
+    # --- Input validation ---
+    validate_pdf_input(input_path)
+    quality = max(1, min(100, int(quality)))
+    max_resolution = max(72, int(max_resolution))
+
     try:
         reader = PdfReader(input_path)
+        validate_page_count(len(reader.pages), MAX_PDF_PAGES)
         writer = PdfWriter()
         
         for page in reader.pages:

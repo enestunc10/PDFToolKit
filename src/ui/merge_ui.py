@@ -15,9 +15,11 @@ class MergeUI(ctk.CTkFrame):
     def __init__(self, parent):
         super().__init__(parent, fg_color="transparent")
         self.file_list_data = []
+        self.worker = None
         self.setup_ui()
         get_translator().subscribe(self.update_texts)
         
+
     def setup_ui(self):
         """Setup the merge UI."""
         # Configure grid
@@ -207,14 +209,37 @@ class MergeUI(ctk.CTkFrame):
         )
         
         if save_path:
-            try:
-                from src.core.pdf_merge import merge_pdfs
-                success = merge_pdfs(self.file_list_data, save_path)
-                
-                if success:
-                    messagebox.showinfo(_("success"), _("merge_success").format(save_path))
-                    self.clear_all()
-                else:
-                    messagebox.showerror(_("error"), _("merge_failed"))
-            except Exception as e:
-                messagebox.showerror(_("error"), _("error_occurred").format(str(e)))
+            # Check if save path is the same as any of the input files
+            save_abs = os.path.normpath(os.path.abspath(save_path)).lower()
+            for input_file in self.file_list_data:
+                input_abs = os.path.normpath(os.path.abspath(input_file)).lower()
+                if save_abs == input_abs:
+                    messagebox.showerror(_("error"), _("same_file_error"))
+                    return
+
+            self.btn_merge.configure(state="disabled", text=_("processing"))
+            
+            from src.core.pdf_merge import merge_pdfs
+            from src.core.worker import Worker
+            
+            # Listeyi kopyala: Worker çalışırken değişmesini önle
+            files_snapshot = list(self.file_list_data)
+            
+            self.worker = Worker(
+                merge_pdfs,
+                files_snapshot, save_path,
+                on_finished=lambda result: self.after(0, lambda: self.handle_success(result, save_path)),
+                on_error=lambda err: self.after(0, lambda: self.handle_error(err))
+            )
+            self.worker.start()
+
+    def handle_success(self, success, save_path):
+        """Handle merge completion on UI thread."""
+        self.btn_merge.configure(state="normal", text=_("merge_btn"))
+        messagebox.showinfo(_("success"), _("merge_success").format(save_path))
+        self.clear_all()
+
+    def handle_error(self, error_msg):
+        """Handle merge error on UI thread."""
+        self.btn_merge.configure(state="normal", text=_("merge_btn"))
+        messagebox.showerror(_("error"), _("error_occurred").format(error_msg))

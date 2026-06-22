@@ -6,7 +6,10 @@ Provides a drag-and-drop area for file selection
 import customtkinter as ctk
 from tkinter import filedialog
 import os
+import logging
 from src.utils.translations import _, get_translator
+
+logger = logging.getLogger(__name__)
 
 
 class DropZoneWidget(ctk.CTkFrame):
@@ -222,7 +225,7 @@ class DropZoneWidget(ctk.CTkFrame):
                 try:
                     self.on_file_selected("")
                 except Exception as e:
-                    print(f"Error clearing selection in parent: {e}")
+                    logger.warning(f"Error clearing selection in parent: {e}")
             
         if self.on_clear_selection_callback:
             self.on_clear_selection_callback()
@@ -235,9 +238,9 @@ class DropZoneWidget(ctk.CTkFrame):
             self.dnd_bind('<<DropEnter>>', self._on_drag_enter)
             self.dnd_bind('<<DropLeave>>', self._on_drag_leave)
             self.dnd_bind('<<Drop>>', self._on_drop)
-            print("Drag-drop setup successful")
+            logger.debug("Drag-drop setup successful")
         except Exception as e:
-            print(f"Drag-drop setup warning: {e}")
+            logger.warning(f"Drag-drop setup warning: {e}")
     
     def _on_drag_enter(self, event):
         """Handle drag enter event - show visual feedback."""

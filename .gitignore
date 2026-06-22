@@ -36,6 +36,10 @@ dummy*.pdf
 
 # Test images (keep test scripts, exclude generated/test media)
 test_image_for_pdf.png
+test_gray_out.pdf
+test_content.pdf
+test_input.pdf
+watermark_only.pdf
 
 # Logs
 *.log

@@ -52,14 +52,36 @@ class SummaryUI(ctk.CTkFrame):
             font=ctk.CTkFont(size=14)
         )
         self.length_label.grid(row=0, column=0, padx=(20, 10), pady=15)
-        
+
         self.length_combo = ctk.CTkComboBox(
             self.options_frame,
             values=["Short", "Medium", "Detailed"],
             width=150
         )
         self.length_combo.set("Medium")
-        self.length_combo.grid(row=0, column=1, padx=(0, 20), pady=15)
+        self.length_combo.grid(row=0, column=1, padx=(0, 10), pady=15)
+
+        # Language selector
+        self._lang_map = {
+            "Türkçe":    "turkish",
+            "English":   "english",
+            "Deutsch":   "german",
+            "Français":  "french",
+        }
+        self.lang_label = ctk.CTkLabel(
+            self.options_frame,
+            text=_("summary_language", "Dil:"),
+            font=ctk.CTkFont(size=14)
+        )
+        self.lang_label.grid(row=0, column=2, padx=(10, 5), pady=15)
+
+        self.lang_combo = ctk.CTkComboBox(
+            self.options_frame,
+            values=list(self._lang_map.keys()),
+            width=120
+        )
+        self.lang_combo.set("Türkçe")
+        self.lang_combo.grid(row=0, column=3, padx=(0, 20), pady=15)
         
         # Buttons
         self.btn_summarize = ctk.CTkButton(
@@ -70,8 +92,8 @@ class SummaryUI(ctk.CTkFrame):
             font=ctk.CTkFont(size=14, weight="bold"),
             command=self.start_summary
         )
-        self.btn_summarize.grid(row=0, column=2, padx=(0, 10), pady=15)
-        
+        self.btn_summarize.grid(row=0, column=4, padx=(0, 10), pady=15)
+
         self.btn_save = ctk.CTkButton(
             self.options_frame,
             text=_("summary_save"),
@@ -80,7 +102,7 @@ class SummaryUI(ctk.CTkFrame):
             state="disabled",
             command=self.save_summary
         )
-        self.btn_save.grid(row=0, column=3, padx=(0, 20), pady=15)
+        self.btn_save.grid(row=0, column=5, padx=(0, 20), pady=15)
         
         # Output label
         self.output_label = ctk.CTkLabel(
@@ -102,6 +124,7 @@ class SummaryUI(ctk.CTkFrame):
         """Update texts when language changes."""
         self.header.configure(text=_("summary_title"))
         self.length_label.configure(text=_("summary_length"))
+        self.lang_label.configure(text=_("summary_language", "Dil:"))
         self.btn_summarize.configure(text=_("summary_generate"))
         self.btn_save.configure(text=_("summary_save"))
         self.output_label.configure(text=_("summary_output"))
@@ -120,6 +143,7 @@ class SummaryUI(ctk.CTkFrame):
             return
         
         length_mode = self.length_combo.get().lower()
+        language = self._lang_map.get(self.lang_combo.get(), "english")
         
         # Update UI
         self.btn_summarize.configure(state="disabled", text=_("processing"))
@@ -133,7 +157,7 @@ class SummaryUI(ctk.CTkFrame):
         
         self.worker = Worker(
             summarize_pdf,
-            input_path, length_mode, "english",
+            input_path, length_mode, language,
             on_finished=lambda result: self.after(0, lambda: self.handle_success(result)),
             on_error=lambda err: self.after(0, lambda: self.handle_error(err))
         )
