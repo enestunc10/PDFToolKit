@@ -121,6 +121,8 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
         from PIL import Image as _PILImage
         with _PILImage.open(image_path) as _probe:
             w_px, h_px = _probe.size
+        if w_px <= 0 or h_px <= 0:
+            raise ValueError(f"Geçersiz resim boyutu ({w_px}x{h_px}).")
         if w_px * h_px > MAX_IMAGE_PIXELS:
             raise ValueError(
                 f"Görsel çok büyük ({w_px}x{h_px} px). "
@@ -132,6 +134,8 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
         try:
             img = ImageReader(image_path)
             img_width, img_height = img.getSize()
+            if img_width <= 0 or img_height <= 0:
+                raise ValueError("Filigran görselinin genişliği veya yüksekliği sıfır olamaz.")
             
             # Scale image to fit (max 40% of page)
             max_width = width * 0.4
@@ -165,9 +169,7 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
     c.save()
     buffer.seek(0)
     return buffer.read()
-
-
-def add_watermark(input_path, output_path, watermark_config):
+def add_watermark(input_path, output_path, watermark_config, strip_metadata=False):
     """
     Apply watermark to PDF.
     
@@ -181,55 +183,69 @@ def add_watermark(input_path, output_path, watermark_config):
             - rotation (int): Rotation angle
             - font_size (int): Font size for text
             - color (str): Hex color
+        strip_metadata (bool): If True, removes sensitive metadata and sets minimal info.
             
     Returns:
         bool: True if successful
     """
     try:
         validate_pdf_input(input_path)
-        reader = PdfReader(input_path)
-        writer = PdfWriter()
-        
-        for page_num, page in enumerate(reader.pages):
-            # Get page dimensions
-            media_box = page.mediabox
-            page_width = float(media_box.width)
-            page_height = float(media_box.height)
+        with open(input_path, 'rb') as pdf_file:
+            reader = PdfReader(pdf_file)
+            writer = PdfWriter()
             
-            # Create watermark PDF for this page size
-            watermark_pdf_bytes = create_watermark_pdf(
-                page_width, page_height,
-                text=watermark_config.get('text'),
-                image_path=watermark_config.get('image_path'),
-                opacity=watermark_config.get('opacity', 0.3),
-                rotation=watermark_config.get('rotation', 45),
-                font_size=watermark_config.get('font_size', 50),
-                color=watermark_config.get('color', '#888888')
-            )
+            for page_num, page in enumerate(reader.pages):
+                # Get page dimensions
+                media_box = page.mediabox
+                page_width = float(media_box.width)
+                page_height = float(media_box.height)
+                
+                # Create watermark PDF for this page size
+                watermark_pdf_bytes = create_watermark_pdf(
+                    page_width, page_height,
+                    text=watermark_config.get('text'),
+                    image_path=watermark_config.get('image_path'),
+                    opacity=watermark_config.get('opacity', 0.3),
+                    rotation=watermark_config.get('rotation', 45),
+                    font_size=watermark_config.get('font_size', 50),
+                    color=watermark_config.get('color', '#888888')
+                )
+                
+                # Read the watermark PDF
+                watermark_reader = PdfReader(io.BytesIO(watermark_pdf_bytes))
+                watermark_page = watermark_reader.pages[0]
+                
+                # Merge watermark ON TOP of the original content
+                # This ensures watermark is visible even on image-based PDFs
+                page.merge_page(watermark_page)
+                
+                # Add the merged page to writer
+                writer.add_page(page)
             
-            # Read the watermark PDF
-            watermark_reader = PdfReader(io.BytesIO(watermark_pdf_bytes))
-            watermark_page = watermark_reader.pages[0]
-            
-            # Merge watermark ON TOP of the original content
-            # This ensures watermark is visible even on image-based PDFs
-            page.merge_page(watermark_page)
-            
-            # Add the merged page to writer
-            writer.add_page(page)
-        
-        # Write output
-        with open(output_path, 'wb') as f:
-            writer.write(f)
+            # Preserve or strip metadata
+            if strip_metadata:
+                from datetime import datetime
+                now = datetime.now().strftime('D:%Y%m%d%H%M%S')
+                writer.add_metadata({
+                    '/Producer': 'PDFToolKit',
+                    '/CreationDate': now,
+                    '/ModDate': now
+                })
+            elif reader.metadata:
+                writer.add_metadata(reader.metadata)
+                
+            # Write output
+            with open(output_path, 'wb') as f:
+                writer.write(f)
         
         return True
         
     except Exception as e:
         raise Exception(f"Filigran ekleme hatası: {str(e)}")
-
-
-def apply_watermark(input_path, output_path, watermark_config):
+ 
+ 
+def apply_watermark(input_path, output_path, watermark_config, strip_metadata=False):
     """
     Alias for add_watermark for backward compatibility.
     """
-    return add_watermark(input_path, output_path, watermark_config)
+    return add_watermark(input_path, output_path, watermark_config, strip_metadata=strip_metadata)

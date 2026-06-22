@@ -21,8 +21,9 @@ def get_page_count(pdf_path):
         int: Number of pages
     """
     try:
-        reader = PdfReader(pdf_path)
-        return len(reader.pages)
+        with open(pdf_path, 'rb') as f:
+            reader = PdfReader(f)
+            return len(reader.pages)
     except Exception as e:
         raise Exception(f"Sayfa sayısı okuma hatası: {str(e)}")
 
@@ -39,29 +40,30 @@ def get_page_info(pdf_path, page_num):
         dict: Page info including orientation and dimensions
     """
     try:
-        reader = PdfReader(pdf_path)
-        if page_num < 0 or page_num >= len(reader.pages):
-            return None
+        with open(pdf_path, 'rb') as f:
+            reader = PdfReader(f)
+            if page_num < 0 or page_num >= len(reader.pages):
+                return None
 
-        page = reader.pages[page_num]
+            page = reader.pages[page_num]
 
-        # Get page dimensions
-        mediabox = page.mediabox
-        width = float(mediabox.width)
-        height = float(mediabox.height)
+            # Get page dimensions
+            mediabox = page.mediabox
+            width = float(mediabox.width)
+            height = float(mediabox.height)
 
-        # Determine orientation
-        if width > height:
-            orientation = "Yatay"
-        else:
-            orientation = "Dikey"
+            # Determine orientation
+            if width > height:
+                orientation = "Yatay"
+            else:
+                orientation = "Dikey"
 
-        return {
-            'orientation': orientation,
-            'width': width,
-            'height': height,
-            'size': f"{int(width)}x{int(height)}"
-        }
+            return {
+                'orientation': orientation,
+                'width': width,
+                'height': height,
+                'size': f"{int(width)}x{int(height)}"
+            }
 
     except Exception as e:
         logger.warning(f"Sayfa bilgisi okuma hatası (sayfa {page_num}): {str(e)}")
@@ -100,15 +102,16 @@ def rotate_pages(pdf_path, output_path, page_rotations, strip_metadata=False):
         bool: True if successful
     """
     try:
-        reader = PdfReader(pdf_path)
-        writer = PdfWriter()
+        with open(pdf_path, 'rb') as f:
+            reader = PdfReader(f)
+            writer = PdfWriter()
 
-        for i, page in enumerate(reader.pages):
-            if i in page_rotations:
-                page.rotate(page_rotations[i])
-            writer.add_page(page)
+            for i, page in enumerate(reader.pages):
+                if i in page_rotations:
+                    page.rotate(page_rotations[i])
+                writer.add_page(page)
 
-        _write_output(reader, writer, output_path, strip_metadata)
+            _write_output(reader, writer, output_path, strip_metadata)
         return True
 
     except Exception as e:
@@ -130,19 +133,20 @@ def delete_pages(pdf_path, output_path, pages_to_delete, strip_metadata=False):
         bool: True if successful
     """
     try:
-        reader = PdfReader(pdf_path)
-        writer = PdfWriter()
+        with open(pdf_path, 'rb') as f:
+            reader = PdfReader(f)
+            writer = PdfWriter()
 
-        delete_set = set(pages_to_delete)
-        valid_deletions = {p for p in delete_set if 0 <= p < len(reader.pages)}
-        if len(valid_deletions) >= len(reader.pages):
-            raise ValueError("Bir PDF dosyasındaki tüm sayfalar silinemez. En az bir sayfa kalmalıdır.")
+            delete_set = set(pages_to_delete)
+            valid_deletions = {p for p in delete_set if 0 <= p < len(reader.pages)}
+            if len(valid_deletions) >= len(reader.pages):
+                raise ValueError("Bir PDF dosyasındaki tüm sayfalar silinemez. En az bir sayfa kalmalıdır.")
 
-        for i, page in enumerate(reader.pages):
-            if i not in delete_set:
-                writer.add_page(page)
+            for i, page in enumerate(reader.pages):
+                if i not in delete_set:
+                    writer.add_page(page)
 
-        _write_output(reader, writer, output_path, strip_metadata)
+            _write_output(reader, writer, output_path, strip_metadata)
         return True
 
     except Exception as e:
@@ -164,14 +168,15 @@ def reorder_pages(pdf_path, output_path, new_order, strip_metadata=False):
         bool: True if successful
     """
     try:
-        reader = PdfReader(pdf_path)
-        writer = PdfWriter()
+        with open(pdf_path, 'rb') as f:
+            reader = PdfReader(f)
+            writer = PdfWriter()
 
-        for page_num in new_order:
-            if 0 <= page_num < len(reader.pages):
-                writer.add_page(reader.pages[page_num])
+            for page_num in new_order:
+                if 0 <= page_num < len(reader.pages):
+                    writer.add_page(reader.pages[page_num])
 
-        _write_output(reader, writer, output_path, strip_metadata)
+            _write_output(reader, writer, output_path, strip_metadata)
         return True
 
     except Exception as e:
@@ -193,14 +198,15 @@ def extract_pages(pdf_path, output_path, pages_to_extract, strip_metadata=False)
         bool: True if successful
     """
     try:
-        reader = PdfReader(pdf_path)
-        writer = PdfWriter()
+        with open(pdf_path, 'rb') as f:
+            reader = PdfReader(f)
+            writer = PdfWriter()
 
-        for page_num in pages_to_extract:
-            if 0 <= page_num < len(reader.pages):
-                writer.add_page(reader.pages[page_num])
+            for page_num in pages_to_extract:
+                if 0 <= page_num < len(reader.pages):
+                    writer.add_page(reader.pages[page_num])
 
-        _write_output(reader, writer, output_path, strip_metadata)
+            _write_output(reader, writer, output_path, strip_metadata)
         return True
 
     except Exception as e:
@@ -227,32 +233,33 @@ def apply_all_edits(pdf_path, output_path, edits, strip_metadata=False):
         bool: True if successful
     """
     try:
-        reader = PdfReader(pdf_path)
-        writer = PdfWriter()
+        with open(pdf_path, 'rb') as f:
+            reader = PdfReader(f)
+            writer = PdfWriter()
 
-        rotations = edits.get('rotations', {})
-        deletions = set(edits.get('deletions', []))
-        new_order = edits.get('new_order', None)
+            rotations = edits.get('rotations', {})
+            deletions = set(edits.get('deletions', []))
+            new_order = edits.get('new_order', None)
 
-        page_sequence = new_order if new_order else range(len(reader.pages))
+            page_sequence = new_order if new_order else range(len(reader.pages))
 
-        # Check if all pages are deleted
-        remaining_pages_count = sum(1 for p in page_sequence if p not in deletions)
-        if remaining_pages_count == 0:
-            raise ValueError("Bir PDF dosyasındaki tüm sayfalar silinemez. En az bir sayfa kalmalıdır.")
+            # Check if all pages are deleted
+            remaining_pages_count = sum(1 for p in page_sequence if p not in deletions)
+            if remaining_pages_count == 0:
+                raise ValueError("Bir PDF dosyasındaki tüm sayfalar silinemez. En az bir sayfa kalmalıdır.")
 
-        for page_num in page_sequence:
-            if page_num in deletions:
-                continue
+            for page_num in page_sequence:
+                if page_num in deletions:
+                    continue
 
-            page = reader.pages[page_num]
+                page = reader.pages[page_num]
 
-            if page_num in rotations:
-                page.rotate(rotations[page_num])
+                if page_num in rotations:
+                    page.rotate(rotations[page_num])
 
-            writer.add_page(page)
+                writer.add_page(page)
 
-        _write_output(reader, writer, output_path, strip_metadata)
+            _write_output(reader, writer, output_path, strip_metadata)
         return True
 
     except Exception as e:

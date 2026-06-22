@@ -40,17 +40,18 @@ def ensure_nltk_data():
 def extract_text_from_pdf(pdf_path):
     try:
         validate_pdf_input(pdf_path)
-        reader = PdfReader(pdf_path)
-        validate_page_count(len(reader.pages), MAX_PDF_PAGES)
-        text = ""
-        for page in reader.pages:
-            extracted = page.extract_text()
-            if extracted:
-                text += extracted + "\n"
-                if len(text) >= MAX_SUMMARY_TEXT_CHARS:
-                    logger.warning("Summary input text truncated at safety limit.")
-                    return text[:MAX_SUMMARY_TEXT_CHARS]
-        return text
+        with open(pdf_path, 'rb') as f:
+            reader = PdfReader(f)
+            validate_page_count(len(reader.pages), MAX_PDF_PAGES)
+            text = ""
+            for page in reader.pages:
+                extracted = page.extract_text()
+                if extracted:
+                    text += extracted + "\n"
+                    if len(text) >= MAX_SUMMARY_TEXT_CHARS:
+                        logger.warning("Summary input text truncated at safety limit.")
+                        return text[:MAX_SUMMARY_TEXT_CHARS]
+            return text
     except Exception as e:
         logger.error(f"Text extraction error: {e}")
         return ""

@@ -100,6 +100,16 @@ class SplitUI(ctk.CTkFrame):
         self.action_bar = ctk.CTkFrame(self.workspace_frame, fg_color="transparent")
         self.action_bar.grid(row=2, column=0, sticky="ew")
         
+        # Strip metadata checkbox
+        self.strip_metadata_var = ctk.BooleanVar(value=False)
+        self.strip_metadata_check = ctk.CTkCheckBox(
+            self.action_bar,
+            text=_("pe_strip_metadata", "Meta Verilerini Temizle"),
+            variable=self.strip_metadata_var,
+            font=ctk.CTkFont(size=13)
+        )
+        self.strip_metadata_check.pack(side="right", padx=(0, 20))
+        
         self.btn_split = ctk.CTkButton(self.action_bar, text=_("split_btn"), width=160, height=40, font=ctk.CTkFont(size=14, weight="bold"), command=self.start_split)
         self.btn_split.pack(side="right")
 
@@ -111,6 +121,7 @@ class SplitUI(ctk.CTkFrame):
         self.radio_range.configure(text=_("split_select_ranges"))
         self.range_input.configure(placeholder_text=_("split_range_placeholder"))
         self.btn_split.configure(text=_("split_btn"))
+        self.strip_metadata_check.configure(text=_("pe_strip_metadata"))
         
     def on_file_selected(self, file_path):
         """Handle file selection."""
@@ -147,23 +158,28 @@ class SplitUI(ctk.CTkFrame):
             validate_pdf_input(file_path)
             
             doc = pdfium.PdfDocument(file_path)
-            total_pages = len(doc)
-            validate_page_count(total_pages, MAX_PREVIEW_PAGES, label="PDF (Preview)")
-            
-            images = []
-            for i in range(total_pages):
-                page = doc.get_page(i)
-                # Lower resolution for fast thumbnail
-                bitmap = page.render(scale=0.2)
-                img = bitmap.to_pil()
+            try:
+                total_pages = len(doc)
+                validate_page_count(total_pages, MAX_PREVIEW_PAGES, label="PDF (Preview)")
                 
-                # Resize proportionally to fit nicely
-                w, h = img.size
-                target_w = 110
-                target_h = int(target_w * (h / w))
-                ctk_img = ctk.CTkImage(light_image=img, dark_image=img, size=(target_w, target_h))
-                images.append(ctk_img)
-            doc.close()
+                images = []
+                for i in range(total_pages):
+                    page = doc.get_page(i)
+                    try:
+                        # Lower resolution for fast thumbnail
+                        bitmap = page.render(scale=0.2)
+                        img = bitmap.to_pil()
+                        
+                        # Resize proportionally to fit nicely
+                        w, h = img.size
+                        target_w = 110
+                        target_h = int(target_w * (h / w))
+                        ctk_img = ctk.CTkImage(light_image=img, dark_image=img, size=(target_w, target_h))
+                        images.append(ctk_img)
+                    finally:
+                        page.close()
+            finally:
+                doc.close()
             # Update UI on main thread
             self.after(0, self.render_pages, images)
         except Exception as e:
@@ -307,6 +323,7 @@ class SplitUI(ctk.CTkFrame):
             self.worker = Worker(
                 split_pdf,
                 self.input_file, mode, f"{output_dir}|{param}",
+                strip_metadata=self.strip_metadata_var.get(),
                 on_finished=lambda result: self.after(0, lambda: self.handle_success(result, output_dir)),
                 on_error=lambda err: self.after(0, lambda: self.handle_error(err))
             )

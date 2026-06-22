@@ -196,6 +196,7 @@ class Translator:
                 "pe_page": "Sayfa {}",
                 "pe_load_error": "PDF yüklenirken hata oluştu: {}",
                 "pe_delete_all_error": "Hata: Tüm sayfaları silemezsiniz. PDF dosyasında en az bir sayfa kalmalıdır.",
+                "pe_strip_metadata": "Meta Verilerini Temizle",
             },
             "en": {
                 # ── Sidebar ──
@@ -382,6 +383,7 @@ class Translator:
                 "pe_page": "Page {}",
                 "pe_load_error": "Error loading PDF: {}",
                 "pe_delete_all_error": "Error: You cannot delete all pages. At least one page must remain in the PDF.",
+                "pe_strip_metadata": "Strip Metadata",
             }
         }
         self.subscribers = []

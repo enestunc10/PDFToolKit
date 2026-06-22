@@ -123,6 +123,17 @@ class WatermarkUI(ctk.CTkFrame):
         # Initially hide settings
         self.settings_frame.grid_remove()
         
+        # Strip Metadata Checkbox
+        self.strip_metadata_var = ctk.BooleanVar(value=False)
+        self.strip_metadata_check = ctk.CTkCheckBox(
+            self,
+            text=_("pe_strip_metadata", "Meta Verilerini Temizle"),
+            variable=self.strip_metadata_var,
+            font=ctk.CTkFont(size=13)
+        )
+        self.strip_metadata_check.grid(row=3, column=0, pady=(10, 0))
+        self.strip_metadata_check.grid_remove()
+        
         # Apply button
         self.btn_apply = ctk.CTkButton(
             self,
@@ -133,7 +144,7 @@ class WatermarkUI(ctk.CTkFrame):
             state="disabled",
             command=self.apply_watermark
         )
-        self.btn_apply.grid(row=3, column=0, pady=20)
+        self.btn_apply.grid(row=4, column=0, pady=20)
 
     def update_texts(self):
         """Update texts when language changes."""
@@ -146,6 +157,7 @@ class WatermarkUI(ctk.CTkFrame):
             self.image_path_label.configure(text=_("wm_no_image"))
         self.opacity_label.configure(text=_("wm_opacity"))
         self.rotation_label.configure(text=_("wm_rotation"))
+        self.strip_metadata_check.configure(text=_("pe_strip_metadata"))
         self.btn_apply.configure(text=_("wm_apply_btn"))
         
     def on_file_selected(self, file_path):
@@ -154,10 +166,12 @@ class WatermarkUI(ctk.CTkFrame):
         
         if not file_path:
             self.settings_frame.grid_remove()
+            self.strip_metadata_check.grid_remove()
             self.btn_apply.configure(state="disabled")
             return
             
         self.settings_frame.grid()
+        self.strip_metadata_check.grid()
         self.btn_apply.configure(state="normal")
         
     def pick_color(self):
@@ -239,6 +253,7 @@ class WatermarkUI(ctk.CTkFrame):
             self.worker = Worker(
                 apply_watermark,
                 self.current_file, output_path, config,
+                strip_metadata=self.strip_metadata_var.get(),
                 on_finished=lambda _: self.after(0, lambda: self.handle_success(output_path)),
                 on_error=lambda err: self.after(0, lambda: self.handle_error(err))
             )

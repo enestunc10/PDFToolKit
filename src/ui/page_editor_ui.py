@@ -296,27 +296,32 @@ class PageEditorUI(ctk.CTkFrame):
             validate_pdf_input(file_path)
             
             doc = pdfium.PdfDocument(file_path)
-            total_pages = len(doc)
-            validate_page_count(total_pages, MAX_PREVIEW_PAGES, label="PDF (Preview)")
-            
-            images_data = [] # List of tuples: (ctk_img, pil_img)
-            for i in range(total_pages):
-                page = doc.get_page(i)
-                # Lower resolution for fast thumbnail
-                bitmap = page.render(scale=0.2)
-                img = bitmap.to_pil()
+            try:
+                total_pages = len(doc)
+                validate_page_count(total_pages, MAX_PREVIEW_PAGES, label="PDF (Preview)")
                 
-                # Resize proportionally to fit nicely
-                w, h = img.size
-                target_w = 110
-                target_h = int(target_w * (h / w))
-                
-                # We need to keep a copy of the resized PIL image so we can rotate it freely without losing quality
-                pil_resized = img.resize((target_w, target_h), Image.Resampling.LANCZOS)
-                
-                ctk_img = ctk.CTkImage(light_image=pil_resized, dark_image=pil_resized, size=(target_w, target_h))
-                images_data.append((ctk_img, pil_resized))
-            doc.close()
+                images_data = [] # List of tuples: (ctk_img, pil_img)
+                for i in range(total_pages):
+                    page = doc.get_page(i)
+                    try:
+                        # Lower resolution for fast thumbnail
+                        bitmap = page.render(scale=0.2)
+                        img = bitmap.to_pil()
+                        
+                        # Resize proportionally to fit nicely
+                        w, h = img.size
+                        target_w = 110
+                        target_h = int(target_w * (h / w))
+                        
+                        # We need to keep a copy of the resized PIL image so we can rotate it freely without losing quality
+                        pil_resized = img.resize((target_w, target_h), Image.Resampling.LANCZOS)
+                        
+                        ctk_img = ctk.CTkImage(light_image=pil_resized, dark_image=pil_resized, size=(target_w, target_h))
+                        images_data.append((ctk_img, pil_resized))
+                    finally:
+                        page.close()
+            finally:
+                doc.close()
             # Update UI on main thread
             self.after(0, self._render_pages, images_data)
         except Exception as e:

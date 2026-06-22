@@ -34,6 +34,8 @@ def _fit_image_to_page(img, page_width, page_height, margin=40):
     
     # Calculate scale to fit within available area while maintaining aspect ratio
     img_w, img_h = img.size
+    if img_w <= 0 or img_h <= 0:
+        raise ValueError("Resim boyutları sıfır veya sıfırdan küçük olamaz.")
     scale = min(available_w / img_w, available_h / img_h)
     
     # Only downscale, don't upscale small images beyond their native resolution
@@ -81,29 +83,36 @@ def convert_images_to_pdf(file_list, page_size, output_path):
         images = []
         for file in file_list:
             validate_image_input(file)
-            img = Image.open(file)
-            # Pixel count safety check
-            w, h = img.size
-            if w * h > MAX_IMAGE_PIXELS:
-                raise ValueError(
-                    f"{os.path.basename(file)}: Görsel çok büyük "
-                    f"({w}x{h} = {w*h:,} px). Maksimum {MAX_IMAGE_PIXELS:,} piksel."
-                )
-            if img.mode == 'RGBA':
-                # Flatten alpha onto white background
-                background = Image.new('RGB', img.size, (255, 255, 255))
-                background.paste(img, mask=img.split()[3])
-                img = background
-            elif img.mode != 'RGB':
-                img = img.convert('RGB')
+            with Image.open(file) as img:
+                w, h = img.size
+                if w <= 0 or h <= 0:
+                    raise ValueError(f"{os.path.basename(file)}: Geçersiz resim boyutu ({w}x{h}).")
+                if w * h > MAX_IMAGE_PIXELS:
+                    raise ValueError(
+                        f"{os.path.basename(file)}: Görsel çok büyük "
+                        f"({w}x{h} = {w*h:,} px). Maksimum {MAX_IMAGE_PIXELS:,} piksel."
+                    )
+                
+                # Copy or convert image before leaving the block
+                if img.mode == 'RGBA':
+                    # Flatten alpha onto white background
+                    background = Image.new('RGB', img.size, (255, 255, 255))
+                    background.paste(img, mask=img.split()[3])
+                    processed_img = background
+                else:
+                    processed_img = img.convert('RGB')
+                
+                # Apply page size formatting
+                if page_size in PAGE_SIZES:
+                    page_w, page_h = PAGE_SIZES[page_size]
+                    processed_img = _fit_image_to_page(processed_img, page_w, page_h)
+                else:
+                    # If the image was not processed and is still the original reference,
+                    # copy it to release the file handle.
+                    if processed_img is img:
+                        processed_img = img.copy()
             
-            # Apply page size formatting
-            if page_size in PAGE_SIZES:
-                page_w, page_h = PAGE_SIZES[page_size]
-                img = _fit_image_to_page(img, page_w, page_h)
-            # 'Fit to Image' → use image as-is
-            
-            images.append(img)
+            images.append(processed_img)
 
         if images:
             images[0].save(
@@ -113,5 +122,5 @@ def convert_images_to_pdf(file_list, page_size, output_path):
         return False
     except Exception as e:
         logger.error(f"Img2PDF error: {e}", exc_info=True)
-        return False
+        raise
 

@@ -86,6 +86,16 @@ class MergeUI(ctk.CTkFrame):
         )
         self.btn_clear.pack(side="left")
         
+        # Strip metadata checkbox
+        self.strip_metadata_var = ctk.BooleanVar(value=False)
+        self.strip_metadata_check = ctk.CTkCheckBox(
+            self.btn_frame,
+            text=_("pe_strip_metadata", "Meta Verilerini Temizle"),
+            variable=self.strip_metadata_var,
+            font=ctk.CTkFont(size=13)
+        )
+        self.strip_metadata_check.pack(side="right", padx=(0, 20))
+
         # Merge button (right)
         self.btn_merge = ctk.CTkButton(
             self.btn_frame,
@@ -108,6 +118,7 @@ class MergeUI(ctk.CTkFrame):
         self.btn_remove.configure(text=_("merge_remove_selected"))
         self.btn_clear.configure(text=_("merge_clear_all"))
         self.btn_merge.configure(text=_("merge_btn"))
+        self.strip_metadata_check.configure(text=_("pe_strip_metadata"))
         
     def on_files_selected(self, file_paths):
         """Handle files selected from drop zone."""
@@ -228,6 +239,7 @@ class MergeUI(ctk.CTkFrame):
             self.worker = Worker(
                 merge_pdfs,
                 files_snapshot, save_path,
+                strip_metadata=self.strip_metadata_var.get(),
                 on_finished=lambda result: self.after(0, lambda: self.handle_success(result, save_path)),
                 on_error=lambda err: self.after(0, lambda: self.handle_error(err))
             )
