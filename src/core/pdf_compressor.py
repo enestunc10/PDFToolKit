@@ -6,6 +6,7 @@ Handles PDF compression using pypdf.
 from pypdf import PdfReader, PdfWriter
 from PIL import Image as PILImage
 import os
+import io
 import logging
 from src.core.safety import validate_pdf_input, validate_page_count, MAX_PDF_PAGES
 
@@ -38,12 +39,25 @@ def compress_pdf(input_path, output_path, quality=65, max_resolution=1500, grays
         for page in reader.pages:
             writer.add_page(page)
             
+        processed_images = set()
+        
         for page in writer.pages:
             # 1. Compress and process Image Objects using Pillow
             if hasattr(page, 'images'):
                 for img in page.images:
                     try:
+                        # Skip if already processed (duplicate detection)
+                        img_id = None
+                        if hasattr(img, 'indirect_reference') and img.indirect_reference:
+                            img_id = getattr(img.indirect_reference, 'idnum', None)
+                        
+                        if img_id is not None:
+                            if img_id in processed_images:
+                                continue
+                            processed_images.add(img_id)
+
                         new_img = img.image
+                        original_size = len(img.data) if hasattr(img, 'data') and img.data else 0
                         
                         if grayscale:
                             # Convert to Grayscale ('L' mode) to massively reduce size
@@ -71,6 +85,20 @@ def compress_pdf(input_path, output_path, quality=65, max_resolution=1500, grays
                             # Use high-quality LANCZOS filter for downsampling
                             new_img = new_img.resize((new_w, new_h), PILImage.Resampling.LANCZOS)
                         
+                        # Check size before replacing to guarantee we don't increase size
+                        if original_size > 0:
+                            buf = io.BytesIO()
+                            if new_img.mode in ("CMYK", "RGB", "L"):
+                                new_img.save(buf, format="JPEG", quality=quality)
+                            else:
+                                new_img.save(buf, format="PNG")
+                            
+                            compressed_size = len(buf.getvalue())
+                            if compressed_size >= original_size:
+                                # Skip replacing if compressed image is larger
+                                logger.info(f"Skipping image compression: compressed size ({compressed_size} B) is larger/equal to original ({original_size} B)")
+                                continue
+                        
                         # Replace image in PDF with lower quality JPEG encoding
                         img.replace(new_img, quality=quality)
                     except Exception as e:
@@ -91,6 +119,7 @@ def compress_pdf(input_path, output_path, quality=65, max_resolution=1500, grays
     except Exception as e:
         logger.error(f"Compression error: {e}", exc_info=True)
         raise Exception(f"Sıkıştırma hatası: {str(e)}")
+
 
 def get_file_size(path):
     """Get file size in readable format."""
