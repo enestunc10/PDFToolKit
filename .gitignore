@@ -12,6 +12,7 @@ env/
 # IDEs
 .vscode/
 .idea/
+.agents/
 *.swp
 *.swo
 *~
