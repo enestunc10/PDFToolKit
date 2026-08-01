@@ -176,11 +176,11 @@ const API = {
     return { success: false, error: "API not ready" };
   },
 
-  async addTextWatermark(filePath, outputPath, text, fontSize = 40, opacity = 0.3, angle = 45, color = "#000000") {
+  async addTextWatermark(filePath, outputPath, text, fontSize = 48, opacity = 0.3, angle = 45, color = "#888888", mode = "center") {
     await this.isReady();
     try {
       if (window.pywebview?.api?.add_text_watermark) {
-        return await window.pywebview.api.add_text_watermark(filePath, outputPath, text, fontSize, opacity, angle, color);
+        return await window.pywebview.api.add_text_watermark(filePath, outputPath, text, fontSize, opacity, angle, color, mode);
       }
     } catch (e) {
       console.error("addTextWatermark error:", e);
@@ -188,11 +188,11 @@ const API = {
     return { success: false, error: "API not ready" };
   },
 
-  async addImageWatermark(filePath, outputPath, watermarkImagePath, opacity = 0.3, scale = 0.5) {
+  async addImageWatermark(filePath, outputPath, imagePath, opacity = 0.3, angle = 0) {
     await this.isReady();
     try {
       if (window.pywebview?.api?.add_image_watermark) {
-        return await window.pywebview.api.add_image_watermark(filePath, outputPath, watermarkImagePath, opacity, scale);
+        return await window.pywebview.api.add_image_watermark(filePath, outputPath, imagePath, opacity, angle);
       }
     } catch (e) {
       console.error("addImageWatermark error:", e);

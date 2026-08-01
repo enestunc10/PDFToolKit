@@ -46,7 +46,8 @@ def register_fonts():
 
 
 def create_watermark_pdf(width, height, text=None, image_path=None,
-                         opacity=0.3, rotation=45, font_size=50, color="#888888"):
+                         opacity=0.3, rotation=45, font_size=50, color="#888888",
+                         mode="center"):
     """
     Create a PDF with transparent watermark using ReportLab.
     
@@ -59,6 +60,7 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
         rotation (int): Rotation angle in degrees
         font_size (int): Font size for text
         color (str): Hex color string
+        mode (str): 'center' or 'tile'
         
     Returns:
         bytes: PDF content as bytes
@@ -66,55 +68,48 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
     buffer = io.BytesIO()
     c = canvas.Canvas(buffer, pagesize=(width, height))
     
-    # Parse color
-    if color.startswith('#'):
-        r = int(color[1:3], 16) / 255.0
-        g = int(color[3:5], 16) / 255.0
-        b = int(color[5:7], 16) / 255.0
+    # Parse hex color
+    if isinstance(color, str) and color.startswith('#') and len(color) == 7:
+        try:
+            r = int(color[1:3], 16) / 255.0
+            g = int(color[3:5], 16) / 255.0
+            b = int(color[5:7], 16) / 255.0
+        except ValueError:
+            r, g, b = 0.5, 0.5, 0.5
     else:
         r, g, b = 0.5, 0.5, 0.5
     
-    if text:
-        # Register and set font
+    if text and text.strip():
         font_name = register_fonts()
         c.setFont(font_name, font_size)
-        
-        # Set color with opacity/alpha
         c.setFillColor(Color(r, g, b, alpha=opacity))
         
-        # Calculate text dimensions
         text_width = c.stringWidth(text, font_name, font_size)
         text_height = font_size
         
-        # Calculate diagonal spacing for tiling
-        diagonal = math.sqrt(text_width**2 + text_height**2) + 50
-        
-        # Tile watermarks across the page
-        c.saveState()
-        
-        # Calculate number of tiles needed
-        num_x = int(width / diagonal) + 3
-        num_y = int(height / diagonal) + 3
-        
-        # Start from negative positions to ensure full coverage
-        start_x = -diagonal
-        start_y = -diagonal
-        
-        for i in range(-1, num_y + 1):
-            for j in range(-1, num_x + 1):
-                x = start_x + j * diagonal
-                y = start_y + i * diagonal
-                
-                c.saveState()
-                c.translate(x + diagonal/2, y + diagonal/2)
-                c.rotate(rotation)
-                c.drawCentredString(0, 0, text)
-                c.restoreState()
-        
-        c.restoreState()
-        
+        if mode == "tile":
+            step_x = max(160.0, text_width + 80.0)
+            step_y = max(120.0, text_height + 80.0)
+            
+            y = -step_y
+            while y < height + step_y * 2:
+                x = -step_x
+                while x < width + step_x * 2:
+                    c.saveState()
+                    c.translate(x, y)
+                    c.rotate(rotation)
+                    c.drawCentredString(0, 0, text)
+                    c.restoreState()
+                    x += step_x
+                y += step_y
+        else:  # 'center'
+            c.saveState()
+            c.translate(width / 2.0, height / 2.0)
+            c.rotate(rotation)
+            c.drawCentredString(0, 0, text)
+            c.restoreState()
+            
     elif image_path and os.path.exists(image_path):
-        # Validate image before loading into ReportLab
         validate_image_input(image_path)
         from PIL import Image as _PILImage
         with _PILImage.open(image_path) as _probe:
@@ -126,43 +121,31 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
                 f"Görsel çok büyük ({w_px}x{h_px} px). "
                 f"Maksimum {MAX_IMAGE_PIXELS:,} piksel izin veriliyor."
             )
-        # Draw image watermark
-        from reportlab.lib.utils import ImageReader
-        
+            
         try:
+            from reportlab.lib.utils import ImageReader
             img = ImageReader(image_path)
             img_width, img_height = img.getSize()
-            if img_width <= 0 or img_height <= 0:
-                raise ValueError("Filigran görselinin genişliği veya yüksekliği sıfır olamaz.")
             
-            # Scale image to fit (max 40% of page)
-            max_width = width * 0.4
-            max_height = height * 0.4
+            # Scale image to fit max 50% of page
+            max_w = width * 0.5
+            max_h = height * 0.5
+            scale = min(max_w / img_width, max_h / img_height)
+            sw = img_width * scale
+            sh = img_height * scale
             
-            scale = min(max_width / img_width, max_height / img_height)
-            scaled_width = img_width * scale
-            scaled_height = img_height * scale
-            
-            # Center position
-            x = (width - scaled_width) / 2
-            y = (height - scaled_height) / 2
-            
-            # Apply rotation around center
             c.saveState()
-            c.translate(width/2, height/2)
+            c.translate(width / 2.0, height / 2.0)
             c.rotate(rotation)
-            c.translate(-scaled_width/2, -scaled_height/2)
-            
-            # Draw with opacity (ReportLab supports this)
             c.setFillAlpha(opacity)
             c.setStrokeAlpha(opacity)
-            c.drawImage(image_path, 0, 0, width=scaled_width, height=scaled_height, 
+            c.drawImage(image_path, -sw / 2.0, -sh / 2.0, width=sw, height=sh, 
                        mask='auto', preserveAspectRatio=True)
-            
             c.restoreState()
             
         except Exception as e:
             logger.error(f"Image watermark error: {e}")
+            raise RuntimeError(f"Görsel filigranı eklenemedi: {e}")
     
     c.save()
     buffer.seek(0)

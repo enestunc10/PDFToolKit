@@ -308,7 +308,7 @@ class BridgeAPI:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
-    def add_text_watermark(self, file_path: str, output_path: str, text: str, font_size: int = 40, opacity: float = 0.3, angle: int = 45, color: str = "#000000") -> Dict[str, Any]:
+    def add_text_watermark(self, file_path: str, output_path: str, text: str, font_size: int = 48, opacity: float = 0.3, angle: int = 45, color: str = "#888888", mode: str = "center") -> Dict[str, Any]:
         """Add text watermark to PDF."""
         try:
             clean_file = normalize_path(file_path)
@@ -319,15 +319,40 @@ class BridgeAPI:
 
             config = {
                 'text': text,
-                'font_size': font_size,
-                'opacity': opacity,
-                'rotation': angle,
-                'color': color
+                'font_size': int(font_size),
+                'opacity': float(opacity),
+                'rotation': int(angle),
+                'color': color,
+                'mode': mode
             }
             res = add_watermark(clean_file, clean_output, config)
             if res:
                 return {"success": True, "output_path": clean_output}
             return {"success": False, "error": "Filigran eklenemedi."}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def add_image_watermark(self, file_path: str, output_path: str, image_path: str, opacity: float = 0.3, angle: int = 0) -> Dict[str, Any]:
+        """Add image watermark to PDF."""
+        try:
+            clean_file = normalize_path(file_path)
+            clean_output = normalize_path(output_path)
+            clean_img = normalize_path(image_path)
+
+            if not os.path.isfile(clean_file):
+                return {"success": False, "error": f"PDF dosyası bulunamadı: {os.path.basename(clean_file)}"}
+            if not os.path.isfile(clean_img):
+                return {"success": False, "error": f"Görsel dosyası bulunamadı: {os.path.basename(clean_img)}"}
+
+            config = {
+                'image_path': clean_img,
+                'opacity': float(opacity),
+                'rotation': int(angle)
+            }
+            res = add_watermark(clean_file, clean_output, config)
+            if res:
+                return {"success": True, "output_path": clean_output}
+            return {"success": False, "error": "Görsel filigranı eklenemedi."}
         except Exception as e:
             return {"success": False, "error": str(e)}
 

@@ -731,23 +731,68 @@ const App = {
     document.getElementById('card-watermark-opts').style.display = 'block';
   },
 
+  toggleWatermarkType() {
+    const type = document.getElementById('wm-type').value;
+    const isImage = (type === 'image');
+    document.getElementById('wm-text-group').style.display = isImage ? 'none' : 'block';
+    document.getElementById('wm-image-group').style.display = isImage ? 'block' : 'none';
+    document.getElementById('wm-font-size-group').style.display = isImage ? 'none' : 'block';
+    document.getElementById('wm-color-group').style.display = isImage ? 'none' : 'block';
+    document.getElementById('wm-layout-group').style.display = isImage ? 'none' : 'block';
+  },
+
+  async selectWatermarkImage() {
+    const files = await API.selectFiles('img');
+    if (files && files.length > 0) {
+      document.getElementById('wm-image-path').value = files[0];
+      this.state.watermarkImagePath = files[0];
+    }
+  },
+
   async processWatermark() {
     if (!this.state.watermarkFile) return;
-    const savePath = await API.selectSaveFile("watermarked.pdf", "pdf");
-    if (!savePath) return;
+    const type = document.getElementById('wm-type').value;
 
-    const text = document.getElementById('wm-text').value;
-    const opacity = parseFloat(document.getElementById('wm-opacity').value) || 0.3;
-    const angle = parseInt(document.getElementById('wm-angle').value) || 45;
+    let res;
+    if (type === 'image') {
+      const imagePath = document.getElementById('wm-image-path').value || this.state.watermarkImagePath;
+      if (!imagePath) {
+        this.toast(I18N.t("wm_image_empty", "Lütfen bir filigran görseli seçin."), "warning");
+        return;
+      }
+      const savePath = await API.selectSaveFile("watermarked.pdf", "pdf");
+      if (!savePath) return;
 
-    this.showLoading(I18N.t("processing", "Processing..."));
-    const res = await API.addTextWatermark(this.state.watermarkFile, savePath, text, 40, opacity, angle);
-    this.hideLoading();
+      const opacity = parseFloat(document.getElementById('wm-opacity').value) || 0.3;
+      const angle = parseInt(document.getElementById('wm-angle').value) || 0;
 
-    if (res.success) {
+      this.showLoading(I18N.t("processing", "Processing..."));
+      res = await API.addImageWatermark(this.state.watermarkFile, savePath, imagePath, opacity, angle);
+      this.hideLoading();
+    } else {
+      const text = document.getElementById('wm-text').value;
+      if (!text.trim()) {
+        this.toast(I18N.t("wm_text_empty", "Lütfen filigran metni girin."), "warning");
+        return;
+      }
+      const savePath = await API.selectSaveFile("watermarked.pdf", "pdf");
+      if (!savePath) return;
+
+      const opacity = parseFloat(document.getElementById('wm-opacity').value) || 0.3;
+      const angle = parseInt(document.getElementById('wm-angle').value) || 45;
+      const fontSize = parseInt(document.getElementById('wm-font-size').value) || 48;
+      const color = document.getElementById('wm-color').value || "#888888";
+      const mode = document.getElementById('wm-mode').value || "center";
+
+      this.showLoading(I18N.t("processing", "Processing..."));
+      res = await API.addTextWatermark(this.state.watermarkFile, savePath, text, fontSize, opacity, angle, color, mode);
+      this.hideLoading();
+    }
+
+    if (res && res.success) {
       this.toast(I18N.t("wm_success", "Watermark applied successfully!"), "success");
     } else {
-      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
     }
   },
 

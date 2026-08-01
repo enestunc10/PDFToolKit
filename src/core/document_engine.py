@@ -127,7 +127,8 @@ class PDFDocumentEngine:
                         opacity=watermark_config.get('opacity', 0.3),
                         rotation=watermark_config.get('rotation', 45),
                         font_size=watermark_config.get('font_size', 50),
-                        color=watermark_config.get('color', '#888888')
+                        color=watermark_config.get('color', '#888888'),
+                        mode=watermark_config.get('mode', 'center')
                     )
                     wm_reader = PdfReader(io.BytesIO(wm_bytes))
                     page.merge_page(wm_reader.pages[0])

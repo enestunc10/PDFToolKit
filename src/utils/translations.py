@@ -95,10 +95,23 @@ class Translator:
 
                 # ── Watermark ──
                 "dz_watermark_title": "Filigran Eklemek İstediğiniz PDF'i Seçin",
+                "label_wm_type": "Filigran Türü",
+                "opt_wm_type_text": "Metin Filigranı",
+                "opt_wm_type_image": "Görsel / Logo Filigranı",
+                "label_wm_mode": "Yerleşim Düzeni",
+                "opt_wm_mode_center": "Sayfa Ortasında (Ortalanmış)",
+                "opt_wm_mode_tile": "Tüm Sayfaya Döşe (Izgara)",
                 "label_wm_text": "Filigran Metni",
+                "label_wm_image": "Filigran Görseli",
+                "btn_browse": "Gözat",
+                "label_wm_font_size": "Yazı Boyutu",
+                "label_wm_color": "Metin Rengi",
                 "label_wm_opacity": "Saydamlık (0.1 - 1.0)",
                 "label_wm_angle": "Açı (Derece)",
                 "btn_watermark": "Filigran Ekle",
+                "wm_text_empty": "Lütfen filigran metni girin.",
+                "wm_image_empty": "Lütfen bir filigran görseli seçin.",
+                "wm_success": "Filigran başarıyla uygulandı!",
 
                 # ── Descriptions ──
                 "desc_merge": "Birden fazla PDF dosyasını sıralayıp tek bir belgede birleştirin.",
@@ -197,10 +210,23 @@ class Translator:
 
                 # ── Watermark ──
                 "dz_watermark_title": "Select PDF File to Add Watermark",
+                "label_wm_type": "Watermark Type",
+                "opt_wm_type_text": "Text Watermark",
+                "opt_wm_type_image": "Image / Logo Watermark",
+                "label_wm_mode": "Layout Position",
+                "opt_wm_mode_center": "Centered",
+                "opt_wm_mode_tile": "Tiled Across Page",
                 "label_wm_text": "Watermark Text",
+                "label_wm_image": "Watermark Image",
+                "btn_browse": "Browse",
+                "label_wm_font_size": "Font Size",
+                "label_wm_color": "Text Color",
                 "label_wm_opacity": "Opacity (0.1 - 1.0)",
                 "label_wm_angle": "Angle (Degrees)",
                 "btn_watermark": "Apply Watermark",
+                "wm_text_empty": "Please enter watermark text.",
+                "wm_image_empty": "Please select a watermark image.",
+                "wm_success": "Watermark applied successfully!",
 
                 # ── Descriptions ──
                 "desc_merge": "Combine multiple PDF files into a single document.",

@@ -341,11 +341,45 @@
           <div id="selected-file-watermark" class="selected-file-box" style="display: none;"></div>
 
           <div class="card" id="card-watermark-opts" style="display: none;">
-            <div class="form-group">
+            <div class="form-row">
+              <div class="form-group">
+                <label data-i18n="label_wm_type">Filigran Türü</label>
+                <select id="wm-type" class="form-control" onchange="App.toggleWatermarkType()">
+                  <option value="text" data-i18n="opt_wm_type_text">Metin Filigranı</option>
+                  <option value="image" data-i18n="opt_wm_type_image">Görsel / Logo Filigranı</option>
+                </select>
+              </div>
+              <div class="form-group" id="wm-layout-group">
+                <label data-i18n="label_wm_mode">Yerleşim Düzeni</label>
+                <select id="wm-mode" class="form-control">
+                  <option value="center" data-i18n="opt_wm_mode_center">Sayfa Ortasında (Ortalanmış)</option>
+                  <option value="tile" data-i18n="opt_wm_mode_tile">Tüm Sayfaya Döşe (Izgara)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group" id="wm-text-group">
               <label data-i18n="label_wm_text">Filigran Metni</label>
               <input type="text" id="wm-text" class="form-control" value="GİZLİ / CONFIDENTIAL">
             </div>
+
+            <div class="form-group" id="wm-image-group" style="display: none;">
+              <label data-i18n="label_wm_image">Filigran Görseli</label>
+              <div style="display: flex; gap: 8px;">
+                <input type="text" id="wm-image-path" class="form-control" placeholder="Görsel seçilmedi..." readonly>
+                <button class="btn btn-secondary" onclick="App.selectWatermarkImage()" data-i18n="btn_browse">Gözat</button>
+              </div>
+            </div>
+
             <div class="form-row">
+              <div class="form-group" id="wm-font-size-group">
+                <label data-i18n="label_wm_font_size">Yazı Boyutu</label>
+                <input type="number" id="wm-font-size" class="form-control" value="48" min="10" max="150">
+              </div>
+              <div class="form-group" id="wm-color-group">
+                <label data-i18n="label_wm_color">Metin Rengi</label>
+                <input type="color" id="wm-color" class="form-control" value="#888888" style="height: 40px; padding: 2px;">
+              </div>
               <div class="form-group">
                 <label data-i18n="label_wm_opacity">Saydamlık (0.1 - 1.0)</label>
                 <input type="number" id="wm-opacity" class="form-control" value="0.3" step="0.1" min="0.1" max="1.0">
@@ -355,6 +389,7 @@
                 <input type="number" id="wm-angle" class="form-control" value="45">
               </div>
             </div>
+
             <div style="margin-top: 16px; display: flex; justify-content: flex-end;">
               <button class="btn btn-primary" onclick="App.processWatermark()" data-i18n="btn_watermark">Filigran Ekle</button>
             </div>
