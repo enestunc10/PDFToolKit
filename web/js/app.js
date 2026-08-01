@@ -333,7 +333,8 @@ const App = {
       return;
     }
 
-    const savePath = await API.selectSaveFile("merged.pdf", "pdf");
+    const base = this.getBaseFileName(this.state.mergeFiles[0], "belgeler");
+    const savePath = await API.selectSaveFile(`${base}_birlesdirilmis.pdf`, "pdf");
     if (!savePath) return;
 
     this.showLoading(I18N.t("processing", "Processing..."));
@@ -509,7 +510,8 @@ const App = {
       return;
     }
 
-    const savePath = await API.selectSaveFile("edited.pdf", "pdf");
+    const base = this.getBaseFileName(this.state.editorFile, "duzenlenmis");
+    const savePath = await API.selectSaveFile(`${base}_duzenlendi.pdf`, "pdf");
     if (!savePath) return;
 
     const pageOrders = this.state.editorPages.map(p => p.page_index);
@@ -587,7 +589,8 @@ const App = {
 
   async processImg2Pdf() {
     if (this.state.img2pdfFiles.length === 0) return;
-    const savePath = await API.selectSaveFile("converted.pdf", "pdf");
+    const base = this.getBaseFileName(this.state.img2pdfFiles[0], "gorseller");
+    const savePath = await API.selectSaveFile(`${base}_pdf.pdf`, "pdf");
     if (!savePath) return;
 
     this.showLoading(I18N.t("processing", "Processing..."));
@@ -620,7 +623,8 @@ const App = {
 
   async processExtractTables() {
     if (!this.state.tableFile) return;
-    const savePath = await API.selectSaveFile("tables.xlsx", "excel");
+    const base = this.getBaseFileName(this.state.tableFile, "tablo");
+    const savePath = await API.selectSaveFile(`${base}_tablolar.xlsx`, "excel");
     if (!savePath) return;
 
     const pages = document.getElementById('table-pages').value;
@@ -673,7 +677,8 @@ const App = {
     const text = document.getElementById('summary-text').value;
     if (!text) return;
 
-    const savePath = await API.selectSaveFile("summary.txt", "txt");
+    const base = this.getBaseFileName(this.state.summaryFile, "ozet");
+    const savePath = await API.selectSaveFile(`${base}_ozet.txt`, "txt");
     if (!savePath) return;
 
     try {
@@ -700,7 +705,8 @@ const App = {
 
   async processCompress() {
     if (!this.state.compressFile) return;
-    const savePath = await API.selectSaveFile("compressed.pdf", "pdf");
+    const base = this.getBaseFileName(this.state.compressFile, "sikistirilmis");
+    const savePath = await API.selectSaveFile(`${base}_sikistirildi.pdf`, "pdf");
     if (!savePath) return;
 
     const quality = document.getElementById('compress-quality').value;
@@ -753,6 +759,7 @@ const App = {
     if (!this.state.watermarkFile) return;
     const type = document.getElementById('wm-type').value;
 
+    const base = this.getBaseFileName(this.state.watermarkFile, "filigranli");
     let res;
     if (type === 'image') {
       const imagePath = document.getElementById('wm-image-path').value || this.state.watermarkImagePath;
@@ -760,7 +767,7 @@ const App = {
         this.toast(I18N.t("wm_image_empty", "Lütfen bir filigran görseli seçin."), "warning");
         return;
       }
-      const savePath = await API.selectSaveFile("watermarked.pdf", "pdf");
+      const savePath = await API.selectSaveFile(`${base}_filigranli.pdf`, "pdf");
       if (!savePath) return;
 
       const opacity = parseFloat(document.getElementById('wm-opacity').value) || 0.3;
@@ -775,7 +782,7 @@ const App = {
         this.toast(I18N.t("wm_text_empty", "Lütfen filigran metni girin."), "warning");
         return;
       }
-      const savePath = await API.selectSaveFile("watermarked.pdf", "pdf");
+      const savePath = await API.selectSaveFile(`${base}_filigranli.pdf`, "pdf");
       if (!savePath) return;
 
       const opacity = parseFloat(document.getElementById('wm-opacity').value) || 0.3;
@@ -834,7 +841,8 @@ const App = {
 
   async processSaveMetadata() {
     if (!this.state.metadataFile) return;
-    const savePath = await API.selectSaveFile("updated_meta.pdf", "pdf");
+    const base = this.getBaseFileName(this.state.metadataFile, "meta");
+    const savePath = await API.selectSaveFile(`${base}_meta.pdf`, "pdf");
     if (!savePath) return;
 
     const newMeta = {
@@ -858,7 +866,8 @@ const App = {
 
   async processClearMetadata() {
     if (!this.state.metadataFile) return;
-    const savePath = await API.selectSaveFile("cleared_meta.pdf", "pdf");
+    const base = this.getBaseFileName(this.state.metadataFile, "meta");
+    const savePath = await API.selectSaveFile(`${base}_meta_temizlendi.pdf`, "pdf");
     if (!savePath) return;
 
     this.showLoading(I18N.t("processing", "Processing..."));
@@ -878,6 +887,15 @@ const App = {
   },
 
   // ── UI Utilities ──
+  getBaseFileName(filePath, fallback = "belge") {
+    if (!filePath) return fallback;
+    const pathStr = (typeof filePath === 'object' && filePath.path) ? filePath.path : String(filePath);
+    const name = pathStr.split(/[/\\]/).pop();
+    if (!name) return fallback;
+    const base = name.replace(/\.[^/.]+$/, "");
+    return base.trim() || fallback;
+  },
+
   showLoading(text = "İşleniyor...") {
     document.getElementById('loading-text').textContent = text;
     document.getElementById('loading-overlay').classList.add('active');
