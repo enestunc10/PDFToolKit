@@ -111,14 +111,11 @@ class PDFDocumentEngine:
                     if angle:
                         page.rotate(int(angle))
 
-                writer.add_page(page)
+                # Apply watermark if requested
+                if watermark_config:
+                    from src.core.pdf_watermark import create_watermark_pdf
+                    from pypdf import Transformation
 
-            # Apply watermark if requested
-            if watermark_config:
-                from src.core.pdf_watermark import create_watermark_pdf
-                from pypdf import Transformation
-
-                for page in writer.pages:
                     media_box = page.mediabox
                     ll_x = float(media_box.lower_left[0])
                     ll_y = float(media_box.lower_left[1])
@@ -142,6 +139,8 @@ class PDFDocumentEngine:
                     if ll_x != 0 or ll_y != 0:
                         wm_page.add_transformation(Transformation().translate(ll_x, ll_y))
                     page.merge_page(wm_page)
+
+                writer.add_page(page)
 
             # Apply metadata policy
             metadata_policy.apply(reader, writer)
