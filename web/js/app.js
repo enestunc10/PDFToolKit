@@ -54,52 +54,15 @@ const App = {
       view.classList.toggle('active', view.id === `view-${viewName}`);
     });
 
-    // Language-aware title and description map
-    const titleMap = {
-      merge: {
-        tr: { title: "nav_merge", desc: "Birden fazla PDF dosyasını sıralayıp tek bir belgede birleştirin." },
-        en: { title: "nav_merge", desc: "Combine multiple PDF files into a single document." }
-      },
-      split: {
-        tr: { title: "nav_split", desc: "PDF dosyasını sayfa aralıklarına göre bölün veya her sayfayı ayrı dosya yapın." },
-        en: { title: "nav_split", desc: "Split a PDF file into separate pages or custom ranges." }
-      },
-      page_editor: {
-        tr: { title: "nav_page_editor", desc: "Sayfaları görsel olarak sıralayın, döndürün, silin veya ayırın." },
-        en: { title: "nav_page_editor", desc: "Reorder, rotate, delete, or extract PDF pages visually." }
-      },
-      img2pdf: {
-        tr: { title: "nav_img2pdf", desc: "JPG, PNG ve WebP görsellerinizi tek bir PDF belgesine dönüştürün." },
-        en: { title: "nav_img2pdf", desc: "Convert JPG, PNG, and WebP images into a PDF document." }
-      },
-      table: {
-        tr: { title: "nav_table", desc: "PDF içindeki tabloları otomatik tespit edip Excel (.xlsx) dosyasına aktarın." },
-        en: { title: "nav_table", desc: "Automatically extract tables from PDF into an Excel (.xlsx) spreadsheet." }
-      },
-      summary: {
-        tr: { title: "nav_summary", desc: "Yapay zeka destekli LSA algoritması ile PDF içeriğini otomatik özetleyin." },
-        en: { title: "nav_summary", desc: "Generate automatic text summaries using AI-powered LSA algorithms." }
-      },
-      compress: {
-        tr: { title: "nav_compress", desc: "Kaliteden ödün vermeden PDF dosya boyutunu küçültün." },
-        en: { title: "nav_compress", desc: "Reduce PDF file size without sacrificing quality." }
-      },
-      watermark: {
-        tr: { title: "nav_watermark", desc: "Belgelerinize metin veya görsel filigranı ekleyin." },
-        en: { title: "nav_watermark", desc: "Add text or image watermarks to your PDF documents." }
-      },
-      metadata: {
-        tr: { title: "nav_metadata", desc: "Başlık, Yazar ve Konu gibi belge meta verilerini görüntüleyin ve güncelleyin." },
-        en: { title: "nav_metadata", desc: "View and update document metadata such as Title, Author, and Subject." }
-      }
-    };
-
-    const lang = I18N.currentLang || 'tr';
-    const infoGroup = titleMap[viewName];
-    if (infoGroup) {
-      const info = infoGroup[lang] || infoGroup['tr'];
-      document.getElementById('view-title').textContent = I18N.t(info.title, info.title);
-      document.getElementById('view-desc').textContent = info.desc;
+    const titleEl = document.getElementById('view-title');
+    const descEl = document.getElementById('view-desc');
+    if (titleEl) {
+      titleEl.setAttribute('data-i18n', `nav_${viewName}`);
+      titleEl.textContent = I18N.t(`nav_${viewName}`);
+    }
+    if (descEl) {
+      descEl.setAttribute('data-i18n', `desc_${viewName}`);
+      descEl.textContent = I18N.t(`desc_${viewName}`);
     }
   },
 

@@ -100,12 +100,16 @@ class Translator:
                 "label_wm_angle": "Açı (Derece)",
                 "btn_watermark": "Filigran Ekle",
 
-                # ── Metadata ──
-                "dz_metadata_title": "Meta Verisi Düzenlenecek PDF'i Seçin",
-                "label_meta_title": "Başlık (Title)",
-                "label_meta_author": "Yazar (Author)",
-                "label_meta_subject": "Konu (Subject)",
-                "btn_update_meta": "Meta Veriyi Güncelle",
+                # ── Descriptions ──
+                "desc_merge": "Birden fazla PDF dosyasını sıralayıp tek bir belgede birleştirin.",
+                "desc_split": "PDF dosyasını sayfa aralıklarına göre bölün, parçalara ayırın veya her sayfayı ayrı dosya yapın.",
+                "desc_page_editor": "Sayfaları görsel olarak sıralayın, döndürün, silin veya ayırın.",
+                "desc_img2pdf": "JPG, PNG ve WebP görsellerinizi tek bir PDF belgesine dönüştürün.",
+                "desc_table": "PDF içindeki tabloları otomatik tespit edip Excel (.xlsx) dosyasına aktarın.",
+                "desc_summary": "Yapay zeka destekli LSA algoritması ile PDF içeriğini otomatik özetleyin.",
+                "desc_compress": "Kaliteden ödün vermeden PDF dosya boyutunu küçültün.",
+                "desc_watermark": "Belgelerinize metin veya görsel filigranı ekleyin.",
+                "desc_metadata": "Başlık, Yazar ve Konu gibi belge meta verilerini görüntüleyin ve güncelleyin.",
             },
 
             "en": {
@@ -198,11 +202,15 @@ class Translator:
                 "label_wm_angle": "Angle (Degrees)",
                 "btn_watermark": "Apply Watermark",
 
-                # ── Metadata ──
-                "dz_metadata_title": "Select PDF File to Edit Metadata",
-                "label_meta_title": "Title",
-                "label_meta_author": "Author",
-                "label_meta_subject": "Subject",
-                "btn_update_meta": "Update Metadata",
+                # ── Descriptions ──
+                "desc_merge": "Combine multiple PDF files into a single document.",
+                "desc_split": "Split a PDF file into separate pages, chunks, or custom ranges.",
+                "desc_page_editor": "Reorder, rotate, delete, or extract PDF pages visually.",
+                "desc_img2pdf": "Convert JPG, PNG, and WebP images into a PDF document.",
+                "desc_table": "Automatically extract tables from PDF into an Excel (.xlsx) spreadsheet.",
+                "desc_summary": "Generate automatic text summaries using AI-powered LSA algorithms.",
+                "desc_compress": "Reduce PDF file size without sacrificing quality.",
+                "desc_watermark": "Add text or image watermarks to your PDF documents.",
+                "desc_metadata": "View and update document metadata such as Title, Author, and Subject.",
             }
         }
