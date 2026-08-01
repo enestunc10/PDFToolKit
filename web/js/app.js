@@ -816,9 +816,16 @@ const App = {
 
     if (res.success) {
       const meta = res.metadata || {};
-      document.getElementById('meta-title').value = meta.title || '';
-      document.getElementById('meta-author').value = meta.author || '';
-      document.getElementById('meta-subject').value = meta.subject || '';
+      document.getElementById('meta-title').value = meta.Title || meta.title || '';
+      document.getElementById('meta-author').value = meta.Author || meta.author || '';
+      document.getElementById('meta-subject').value = meta.Subject || meta.subject || '';
+      document.getElementById('meta-keywords').value = meta.Keywords || meta.keywords || '';
+      document.getElementById('meta-creator').value = meta.Creator || meta.creator || '';
+
+      document.getElementById('meta-info-producer').textContent = meta.Producer || meta.producer || '-';
+      document.getElementById('meta-info-created').textContent = meta.CreationDate || meta.creationdate || '-';
+      document.getElementById('meta-info-mod').textContent = meta.ModDate || meta.moddate || '-';
+
       document.getElementById('card-metadata-opts').style.display = 'block';
     } else {
       this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
@@ -831,9 +838,11 @@ const App = {
     if (!savePath) return;
 
     const newMeta = {
-      title: document.getElementById('meta-title').value,
-      author: document.getElementById('meta-author').value,
-      subject: document.getElementById('meta-subject').value
+      Title: document.getElementById('meta-title').value,
+      Author: document.getElementById('meta-author').value,
+      Subject: document.getElementById('meta-subject').value,
+      Keywords: document.getElementById('meta-keywords').value,
+      Creator: document.getElementById('meta-creator').value
     };
 
     this.showLoading(I18N.t("processing", "Processing..."));
@@ -842,6 +851,27 @@ const App = {
 
     if (res.success) {
       this.toast(I18N.t("meta_updated", "Metadata updated successfully!"), "success");
+    } else {
+      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+    }
+  },
+
+  async processClearMetadata() {
+    if (!this.state.metadataFile) return;
+    const savePath = await API.selectSaveFile("cleared_meta.pdf", "pdf");
+    if (!savePath) return;
+
+    this.showLoading(I18N.t("processing", "Processing..."));
+    const res = await API.clearMetadata(this.state.metadataFile, savePath);
+    this.hideLoading();
+
+    if (res.success) {
+      document.getElementById('meta-title').value = '';
+      document.getElementById('meta-author').value = '';
+      document.getElementById('meta-subject').value = '';
+      document.getElementById('meta-keywords').value = '';
+      document.getElementById('meta-creator').value = '';
+      this.toast(I18N.t("meta_cleared", "Metadata cleared successfully!"), "success");
     } else {
       this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
     }

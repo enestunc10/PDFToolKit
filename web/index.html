@@ -411,19 +411,44 @@
           <div id="selected-file-metadata" class="selected-file-box" style="display: none;"></div>
 
           <div class="card" id="card-metadata-opts" style="display: none;">
-            <div class="form-group">
-              <label data-i18n="label_meta_title">Başlık (Title)</label>
-              <input type="text" id="meta-title" class="form-control">
+            <!-- Document Info Box -->
+            <div id="meta-info-card" class="card" style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); margin-bottom: 16px; padding: 12px 16px; border-radius: 8px; font-size: 13px;">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px;">
+                <div><strong data-i18n="label_meta_producer">Üretici / Yazılım:</strong> <span id="meta-info-producer">-</span></div>
+                <div><strong data-i18n="label_meta_created">Oluşturulma:</strong> <span id="meta-info-created">-</span></div>
+                <div><strong data-i18n="label_meta_mod">Son Düzenleme:</strong> <span id="meta-info-mod">-</span></div>
+              </div>
             </div>
-            <div class="form-group">
-              <label data-i18n="label_meta_author">Yazar (Author)</label>
-              <input type="text" id="meta-author" class="form-control">
+
+            <div class="form-row">
+              <div class="form-group">
+                <label data-i18n="label_meta_title">Başlık (Title)</label>
+                <input type="text" id="meta-title" class="form-control" placeholder="Belge Başlığı">
+              </div>
+              <div class="form-group">
+                <label data-i18n="label_meta_author">Yazar (Author)</label>
+                <input type="text" id="meta-author" class="form-control" placeholder="Yazar Adı">
+              </div>
             </div>
-            <div class="form-group">
-              <label data-i18n="label_meta_subject">Konu (Subject)</label>
-              <input type="text" id="meta-subject" class="form-control">
+
+            <div class="form-row">
+              <div class="form-group">
+                <label data-i18n="label_meta_subject">Konu (Subject)</label>
+                <input type="text" id="meta-subject" class="form-control" placeholder="Belge Konusu">
+              </div>
+              <div class="form-group">
+                <label data-i18n="label_meta_keywords">Anahtar Kelimeler (Keywords)</label>
+                <input type="text" id="meta-keywords" class="form-control" placeholder="Örn: rapor, 2026, pdf">
+              </div>
             </div>
-            <div style="margin-top: 16px; display: flex; justify-content: flex-end;">
+
+            <div class="form-group">
+              <label data-i18n="label_meta_creator">Oluşturan Uygulama (Creator)</label>
+              <input type="text" id="meta-creator" class="form-control" placeholder="Örn: Microsoft Word">
+            </div>
+
+            <div style="margin-top: 16px; display: flex; justify-content: space-between; align-items: center;">
+              <button class="btn btn-danger" onclick="App.processClearMetadata()" data-i18n="btn_clear_meta">Meta Verileri Temizle</button>
               <button class="btn btn-primary" onclick="App.processSaveMetadata()" data-i18n="btn_update_meta">Meta Veriyi Güncelle</button>
             </div>
           </div>

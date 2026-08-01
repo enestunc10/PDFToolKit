@@ -112,22 +112,22 @@ def update_metadata(input_path, output_path, metadata_dict):
             # Update metadata
             metadata = {}
             
-            title = metadata_dict.get('Title') or metadata_dict.get('title')
-            author = metadata_dict.get('Author') or metadata_dict.get('author')
-            subject = metadata_dict.get('Subject') or metadata_dict.get('subject')
-            keywords = metadata_dict.get('Keywords') or metadata_dict.get('keywords')
-            creator = metadata_dict.get('Creator') or metadata_dict.get('creator')
+            title = metadata_dict.get('Title') if 'Title' in metadata_dict else metadata_dict.get('title')
+            author = metadata_dict.get('Author') if 'Author' in metadata_dict else metadata_dict.get('author')
+            subject = metadata_dict.get('Subject') if 'Subject' in metadata_dict else metadata_dict.get('subject')
+            keywords = metadata_dict.get('Keywords') if 'Keywords' in metadata_dict else metadata_dict.get('keywords')
+            creator = metadata_dict.get('Creator') if 'Creator' in metadata_dict else metadata_dict.get('creator')
 
-            if title:
-                metadata['/Title'] = title
-            if author:
-                metadata['/Author'] = author
-            if subject:
-                metadata['/Subject'] = subject
-            if keywords:
-                metadata['/Keywords'] = keywords
-            if creator:
-                metadata['/Creator'] = creator
+            if title is not None:
+                metadata['/Title'] = str(title)
+            if author is not None:
+                metadata['/Author'] = str(author)
+            if subject is not None:
+                metadata['/Subject'] = str(subject)
+            if keywords is not None:
+                metadata['/Keywords'] = str(keywords)
+            if creator is not None:
+                metadata['/Creator'] = str(creator)
             
             # Always set Producer to our app
             metadata['/Producer'] = 'PDFToolKit'

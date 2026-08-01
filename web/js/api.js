@@ -260,6 +260,18 @@ const API = {
     return { success: false, error: "API not ready" };
   },
 
+  async clearMetadata(filePath, outputPath) {
+    await this.isReady();
+    try {
+      if (window.pywebview?.api?.clear_metadata) {
+        return await window.pywebview.api.clear_metadata(filePath, outputPath);
+      }
+    } catch (e) {
+      console.error("clearMetadata error:", e);
+    }
+    return { success: false, error: "API not ready" };
+  },
+
   async getTranslations(lang = "tr") {
     await this.isReady();
     try {

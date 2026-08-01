@@ -93,6 +93,21 @@ class Translator:
                 "opt_compress_high": "Yüksek Sıkıştırma (Küçük Boyut)",
                 "btn_compress": "PDF'i Sıkıştır",
 
+                # ── Metadata ──
+                "dz_metadata_title": "Meta Verisi Düzenlenecek PDF'i Seçin",
+                "label_meta_title": "Başlık (Title)",
+                "label_meta_author": "Yazar (Author)",
+                "label_meta_subject": "Konu (Subject)",
+                "label_meta_keywords": "Anahtar Kelimeler (Keywords)",
+                "label_meta_creator": "Oluşturan Uygulama (Creator)",
+                "label_meta_producer": "Üretici / Yazılım:",
+                "label_meta_created": "Oluşturulma:",
+                "label_meta_mod": "Son Düzenleme:",
+                "btn_update_meta": "Meta Veriyi Güncelle",
+                "btn_clear_meta": "Meta Verileri Temizle",
+                "meta_updated": "Meta veriler başarıyla güncellendi!",
+                "meta_cleared": "Meta veriler başarıyla temizlendi!",
+
                 # ── Watermark ──
                 "dz_watermark_title": "Filigran Eklemek İstediğiniz PDF'i Seçin",
                 "label_wm_type": "Filigran Türü",
@@ -207,6 +222,21 @@ class Translator:
                 "opt_compress_medium": "Balanced Compression (Recommended)",
                 "opt_compress_high": "High Compression (Small Size)",
                 "btn_compress": "Compress PDF",
+
+                # ── Metadata ──
+                "dz_metadata_title": "Select PDF File to Edit Metadata",
+                "label_meta_title": "Title",
+                "label_meta_author": "Author",
+                "label_meta_subject": "Subject",
+                "label_meta_keywords": "Keywords",
+                "label_meta_creator": "Creator Application",
+                "label_meta_producer": "Producer / Software:",
+                "label_meta_created": "Creation Date:",
+                "label_meta_mod": "Modification Date:",
+                "btn_update_meta": "Update Metadata",
+                "btn_clear_meta": "Clear All Metadata",
+                "meta_updated": "Metadata updated successfully!",
+                "meta_cleared": "Metadata cleared successfully!",
 
                 # ── Watermark ──
                 "dz_watermark_title": "Select PDF File to Add Watermark",

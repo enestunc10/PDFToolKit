@@ -22,7 +22,7 @@ from src.core.summarize import summarize_pdf
 from src.core.img_to_pdf import convert_images_to_pdf
 from src.core.pdf_compressor import compress_pdf
 from src.core.pdf_watermark import add_watermark
-from src.core.pdf_metadata import get_metadata, update_metadata
+from src.core.pdf_metadata import get_metadata, update_metadata, clear_metadata
 from src.utils.translations import Translator
 
 logger = logging.getLogger(__name__)
@@ -428,6 +428,22 @@ class BridgeAPI:
             if res:
                 return {"success": True, "output_path": clean_output}
             return {"success": False, "error": "Meta veri güncellenemedi."}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def clear_metadata(self, file_path: str, output_path: str) -> Dict[str, Any]:
+        """Strip all metadata from PDF."""
+        try:
+            clean_file = normalize_path(file_path)
+            clean_output = normalize_path(output_path)
+
+            if not os.path.isfile(clean_file):
+                return {"success": False, "error": f"Dosya bulunamadı: {os.path.basename(clean_file)}"}
+
+            res = clear_metadata(clean_file, clean_output)
+            if res:
+                return {"success": True, "output_path": clean_output}
+            return {"success": False, "error": "Meta veri temizlenemedi."}
         except Exception as e:
             return {"success": False, "error": str(e)}
 
