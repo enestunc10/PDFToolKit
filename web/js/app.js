@@ -403,6 +403,9 @@ const App = {
   toggleSplitMode() {
     const mode = document.getElementById('split-mode').value;
     document.getElementById('split-range-group').style.display = (mode === 'range') ? 'block' : 'none';
+    document.getElementById('split-chunk-group').style.display = (mode === 'chunk') ? 'block' : 'none';
+    document.getElementById('split-multi-range-group').style.display = (mode === 'multi_range') ? 'block' : 'none';
+    document.getElementById('split-equal-group').style.display = (mode === 'equal_parts') ? 'block' : 'none';
   },
 
   async processSplit() {
@@ -411,14 +414,40 @@ const App = {
       return;
     }
 
+    const mode = document.getElementById('split-mode').value;
+    let paramStr = "";
+
+    if (mode === 'range') {
+      paramStr = document.getElementById('split-range').value;
+      if (!paramStr.trim()) {
+        this.toast(I18N.t("split_range_empty", "Lütfen bir sayfa aralığı girin (örn. 1-3, 5)."), "warning");
+        return;
+      }
+    } else if (mode === 'chunk') {
+      paramStr = document.getElementById('split-chunk-size').value;
+      if (!paramStr || parseInt(paramStr) < 1) {
+        this.toast(I18N.t("split_chunk_empty", "Lütfen parça başına geçerli bir sayfa sayısı girin."), "warning");
+        return;
+      }
+    } else if (mode === 'multi_range') {
+      paramStr = document.getElementById('split-multi-range').value;
+      if (!paramStr.trim()) {
+        this.toast(I18N.t("split_multi_empty", "Lütfen noktalı virgülle ayrılmış aralıklar girin (örn. 1-3; 5-8)."), "warning");
+        return;
+      }
+    } else if (mode === 'equal_parts') {
+      paramStr = document.getElementById('split-equal-parts').value;
+      if (!paramStr || parseInt(paramStr) < 1) {
+        this.toast(I18N.t("split_equal_empty", "Lütfen geçerli bir parça sayısı girin."), "warning");
+        return;
+      }
+    }
+
     const outputDir = await API.selectFolder();
     if (!outputDir) return;
 
-    const mode = document.getElementById('split-mode').value;
-    const rangeStr = document.getElementById('split-range').value;
-
     this.showLoading(I18N.t("processing", "Processing..."));
-    const res = await API.splitPdf(this.state.splitFile, outputDir, mode, rangeStr);
+    const res = await API.splitPdf(this.state.splitFile, outputDir, mode, paramStr);
     this.hideLoading();
 
     if (res.success) {

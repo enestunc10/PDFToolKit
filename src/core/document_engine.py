@@ -274,4 +274,75 @@ class PDFDocumentEngine:
                         writer.write(out_f)
                     output_files.append(out_path)
 
+            elif mode == "chunk":
+                try:
+                    chunk_size = max(1, int(range_expression.strip()))
+                except ValueError:
+                    chunk_size = 5
+
+                part_num = 1
+                for start_idx in range(0, total_pages, chunk_size):
+                    end_idx = min(start_idx + chunk_size, total_pages)
+                    writer = PdfWriter()
+                    for p in range(start_idx, end_idx):
+                        writer.add_page(reader.pages[p])
+
+                    metadata_policy.apply(reader, writer)
+                    out_path = os.path.join(clean_dir, f"{base_name}_parca_{part_num}_sayfa_{start_idx+1}-{end_idx}.pdf")
+                    if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
+                        raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
+
+                    with open(out_path, 'wb') as out_f:
+                        writer.write(out_f)
+                    output_files.append(out_path)
+                    part_num += 1
+
+            elif mode == "multi_range":
+                range_groups = [r.strip() for r in range_expression.split(';') if r.strip()]
+                if not range_groups:
+                    raise ValueError("Geçersiz veya boş çoklu aralık girdiniz. Örn: '1-3; 5-8; 10-12'")
+
+                for grp_idx, grp_str in enumerate(range_groups):
+                    pages = parse_page_ranges(grp_str, total_pages)
+                    if not pages:
+                        continue
+
+                    writer = PdfWriter()
+                    for p in pages:
+                        writer.add_page(reader.pages[p])
+
+                    metadata_policy.apply(reader, writer)
+                    out_path = os.path.join(clean_dir, f"{base_name}_grup_{grp_idx+1}.pdf")
+                    if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
+                        raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
+
+                    with open(out_path, 'wb') as out_f:
+                        writer.write(out_f)
+                    output_files.append(out_path)
+
+            elif mode == "equal_parts":
+                import math
+                try:
+                    num_parts = max(1, min(total_pages, int(range_expression.strip())))
+                except ValueError:
+                    num_parts = 2
+
+                pages_per_part = math.ceil(total_pages / num_parts)
+                part_num = 1
+                for start_idx in range(0, total_pages, pages_per_part):
+                    end_idx = min(start_idx + pages_per_part, total_pages)
+                    writer = PdfWriter()
+                    for p in range(start_idx, end_idx):
+                        writer.add_page(reader.pages[p])
+
+                    metadata_policy.apply(reader, writer)
+                    out_path = os.path.join(clean_dir, f"{base_name}_esit_parca_{part_num}.pdf")
+                    if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
+                        raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
+
+                    with open(out_path, 'wb') as out_f:
+                        writer.write(out_f)
+                    output_files.append(out_path)
+                    part_num += 1
+
         return output_files

@@ -149,15 +149,30 @@
           <div class="card" id="card-split-opts" style="display: none;">
             <div class="form-row">
               <div class="form-group">
-                <label data-i18n="label_split_mode">Bölme Modu</label>
+                <label data-i18n="label_split_mode">Bölme Yöntemi</label>
                 <select id="split-mode" class="form-control" onchange="App.toggleSplitMode()">
-                  <option value="range" data-i18n="opt_split_range">Sayfa Aralığına Göre Böl</option>
-                  <option value="all" data-i18n="opt_split_all">Tüm Sayfaları Ayrı PDF Yap</option>
+                  <option value="range" data-i18n="opt_split_range">Belirli Sayfa Aralığı (Tek Dosya)</option>
+                  <option value="chunk" data-i18n="opt_split_chunk">Her N Sayfada Bir Parçalara Böl</option>
+                  <option value="multi_range" data-i18n="opt_split_multi_range">Çoklu Aralık Grubu (Ayrı Dosyalar)</option>
+                  <option value="equal_parts" data-i18n="opt_split_equal">Eşit N Parçaya Böl</option>
+                  <option value="all" data-i18n="opt_split_all">Tüm Sayfaları Tek Tek Böl</option>
                 </select>
               </div>
               <div class="form-group" id="split-range-group">
                 <label data-i18n="label_split_range">Sayfa Aralığı (Örn: 1-3, 5, 7-10)</label>
                 <input type="text" id="split-range" class="form-control" placeholder="1-3, 5, 8">
+              </div>
+              <div class="form-group" id="split-chunk-group" style="display: none;">
+                <label data-i18n="label_split_chunk">Her Parça Kaç Sayfa Olsun?</label>
+                <input type="number" id="split-chunk-size" class="form-control" value="5" min="1" placeholder="5">
+              </div>
+              <div class="form-group" id="split-multi-range-group" style="display: none;">
+                <label data-i18n="label_split_multi_range">Çoklu Aralık Grubu (Noktalı virgül ';' ile ayırın)</label>
+                <input type="text" id="split-multi-range" class="form-control" placeholder="1-3; 5-8; 10-12">
+              </div>
+              <div class="form-group" id="split-equal-group" style="display: none;">
+                <label data-i18n="label_split_equal">Kaç Eşit Parçaya Bölünsün?</label>
+                <input type="number" id="split-equal-parts" class="form-control" value="4" min="2" placeholder="4">
               </div>
             </div>
 
