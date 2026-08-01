@@ -116,10 +116,17 @@ class PDFDocumentEngine:
             # Apply watermark if requested
             if watermark_config:
                 from src.core.pdf_watermark import create_watermark_pdf
+                from pypdf import Transformation
+
                 for page in writer.pages:
                     media_box = page.mediabox
-                    pw = float(media_box.width)
-                    ph = float(media_box.height)
+                    ll_x = float(media_box.lower_left[0])
+                    ll_y = float(media_box.lower_left[1])
+                    ur_x = float(media_box.upper_right[0])
+                    ur_y = float(media_box.upper_right[1])
+                    pw = abs(ur_x - ll_x)
+                    ph = abs(ur_y - ll_y)
+
                     wm_bytes = create_watermark_pdf(
                         pw, ph,
                         text=watermark_config.get('text'),
@@ -131,7 +138,10 @@ class PDFDocumentEngine:
                         mode=watermark_config.get('mode', 'center')
                     )
                     wm_reader = PdfReader(io.BytesIO(wm_bytes))
-                    page.merge_page(wm_reader.pages[0])
+                    wm_page = wm_reader.pages[0]
+                    if ll_x != 0 or ll_y != 0:
+                        wm_page.add_transformation(Transformation().translate(ll_x, ll_y))
+                    page.merge_page(wm_page)
 
             # Apply metadata policy
             metadata_policy.apply(reader, writer)

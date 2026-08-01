@@ -44,7 +44,7 @@ class BridgeAPI:
         
         if file_types == "pdf":
             file_types_arg = ('PDF Files (*.pdf)', 'All Files (*.*)')
-        elif file_types == "image":
+        elif file_types in ("image", "img"):
             file_types_arg = ('Image Files (*.jpg;*.jpeg;*.png;*.webp)', 'All Files (*.*)')
         else:
             file_types_arg = ('All Files (*.*)',)
