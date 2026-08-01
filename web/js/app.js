@@ -188,7 +188,7 @@ const App = {
           <p>${metaStr || filePath}</p>
         </div>
       </div>
-      <button class="btn btn-secondary btn-sm" onclick="App.${changeCallbackName()}">${changeBtnText}</button>
+      <button class="btn btn-secondary btn-sm" onclick="App.${changeCallbackName}()">${changeBtnText}</button>
     `;
 
     container.style.display = 'flex';
@@ -200,6 +200,15 @@ const App = {
     const sizes = ['B', 'KB', 'MB', 'GB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+  },
+
+  readFileAsDataURL(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = (err) => reject(err);
+      reader.readAsDataURL(file);
+    });
   },
 
   // ── Drag & Drop Handling ──
@@ -217,10 +226,11 @@ const App = {
         dz.classList.remove('dragover');
       });
 
-      dz.addEventListener('drop', (e) => {
+      dz.addEventListener('drop', async (e) => {
         e.preventDefault();
         e.stopPropagation();
         dz.classList.remove('dragover');
+        this.lastDropTime = Date.now();
 
         if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
           const filePaths = [];
@@ -228,17 +238,34 @@ const App = {
             const f = e.dataTransfer.files[i];
             if (f.path) {
               filePaths.push(f.path);
+            } else {
+              try {
+                const dataUrl = await this.readFileAsDataURL(f);
+                const res = await API.saveDroppedFile(f.name, dataUrl);
+                if (res && res.success && res.file_path) {
+                  filePaths.push(res.file_path);
+                }
+              } catch (err) {
+                console.error("Error reading dropped file:", err);
+              }
             }
           }
 
           if (filePaths.length > 0) {
             this.handleDroppedFiles(dz.id, filePaths);
           } else {
-            // Dragged file did not expose path -> fallback to native file dialog
-            this.toast(I18N.t("drag_path_notice", "Lütfen tıklayarak tam konumlu dosya seçin."), "info");
-            this.triggerNativePickerForDropzone(dz.id);
+            this.toast(I18N.t("drag_error", "Bırakılan dosya okunamadı. Lütfen tekrar deneyin."), "error");
           }
         }
+      });
+
+      dz.addEventListener('click', (e) => {
+        if (Date.now() - (this.lastDropTime || 0) < 500) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        this.triggerNativePickerForDropzone(dz.id);
       });
     });
   },

@@ -68,6 +68,18 @@ const API = {
     return null;
   },
 
+  async saveDroppedFile(filename, dataUrl) {
+    await this.isReady();
+    try {
+      if (window.pywebview?.api?.save_dropped_file) {
+        return await window.pywebview.api.save_dropped_file(filename, dataUrl);
+      }
+    } catch (e) {
+      console.error("saveDroppedFile error:", e);
+    }
+    return { success: false, error: "PyWebView API not available" };
+  },
+
   async getPdfInfo(filePath) {
     await this.isReady();
     try {

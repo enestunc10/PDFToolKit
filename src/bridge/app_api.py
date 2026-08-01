@@ -114,6 +114,34 @@ class BridgeAPI:
             logger.error(f"Error opening folder dialog: {e}")
             return None
 
+    def save_dropped_file(self, filename: str, data_url: str) -> Dict[str, Any]:
+        """
+        Saves a file dropped in JS (base64 data URL) into a temporary directory
+        and returns its local absolute path.
+        """
+        try:
+            import tempfile
+            drop_dir = os.path.join(tempfile.gettempdir(), "pdftoolkit_drops")
+            os.makedirs(drop_dir, exist_ok=True)
+
+            clean_name = os.path.basename(filename) or "dropped_file.pdf"
+            target_path = os.path.join(drop_dir, clean_name)
+
+            if "," in data_url:
+                _, encoded = data_url.split(",", 1)
+            else:
+                encoded = data_url
+
+            file_bytes = base64.b64decode(encoded)
+
+            with open(target_path, "wb") as f:
+                f.write(file_bytes)
+
+            return {"success": True, "file_path": normalize_path(target_path)}
+        except Exception as e:
+            logger.error(f"Error saving dropped file: {e}")
+            return {"success": False, "error": str(e)}
+
     # ── PDF Information & Page Thumbnail Renderer ──
     def get_pdf_info(self, file_path: str) -> Dict[str, Any]:
         """Returns page count, title, size, and metadata for a PDF file."""
