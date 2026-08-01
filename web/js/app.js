@@ -420,25 +420,25 @@ const App = {
     if (mode === 'range') {
       paramStr = document.getElementById('split-range').value;
       if (!paramStr.trim()) {
-        this.toast(I18N.t("split_range_empty", "Lütfen bir sayfa aralığı girin (örn. 1-3, 5)."), "warning");
+        this.toast(I18N.t("split_range_empty", "Please enter a page range (e.g. 1-3, 5)."), "warning");
         return;
       }
     } else if (mode === 'chunk') {
       paramStr = document.getElementById('split-chunk-size').value;
       if (!paramStr || parseInt(paramStr) < 1) {
-        this.toast(I18N.t("split_chunk_empty", "Lütfen parça başına geçerli bir sayfa sayısı girin."), "warning");
+        this.toast(I18N.t("split_chunk_empty", "Please enter a valid page count per chunk."), "warning");
         return;
       }
     } else if (mode === 'multi_range') {
       paramStr = document.getElementById('split-multi-range').value;
       if (!paramStr.trim()) {
-        this.toast(I18N.t("split_multi_empty", "Lütfen noktalı virgülle ayrılmış aralıklar girin (örn. 1-3; 5-8)."), "warning");
+        this.toast(I18N.t("split_multi_empty", "Please enter semicolon-separated ranges (e.g. 1-3; 5-8)."), "warning");
         return;
       }
     } else if (mode === 'equal_parts') {
       paramStr = document.getElementById('split-equal-parts').value;
       if (!paramStr || parseInt(paramStr) < 1) {
-        this.toast(I18N.t("split_equal_empty", "Lütfen geçerli bir parça sayısı girin."), "warning");
+        this.toast(I18N.t("split_equal_empty", "Please enter a valid number of parts."), "warning");
         return;
       }
     }

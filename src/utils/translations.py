@@ -43,10 +43,20 @@ class Translator:
 
                 # ── Split ──
                 "dz_split_title": "Bölmek İstediğiniz PDF Dosyasını Seçin",
-                "label_split_mode": "Bölme Modu",
-                "opt_split_range": "Sayfa Aralığına Göre Böl",
-                "opt_split_all": "Tüm Sayfaları Ayrı PDF Yap",
+                "label_split_mode": "Bölme Yöntemi",
+                "opt_split_range": "Belirli Sayfa Aralığı (Tek Dosya)",
+                "opt_split_chunk": "Her N Sayfada Bir Parçalara Böl",
+                "opt_split_multi_range": "Çoklu Aralık Grubu (Ayrı Dosyalar)",
+                "opt_split_equal": "Eşit N Parçaya Böl",
+                "opt_split_all": "Tüm Sayfaları Tek Tek Böl",
                 "label_split_range": "Sayfa Aralığı (Örn: 1-3, 5, 7-10)",
+                "label_split_chunk": "Her Parça Kaç Sayfa Olsun?",
+                "label_split_multi_range": "Çoklu Aralık Grubu (Noktalı virgül ';' ile ayırın)",
+                "label_split_equal": "Kaç Eşit Parçaya Bölünsün?",
+                "split_range_empty": "Lütfen bir sayfa aralığı girin (örn. 1-3, 5).",
+                "split_chunk_empty": "Lütfen parça başına geçerli bir sayfa sayısı girin.",
+                "split_multi_empty": "Lütfen noktalı virgülle ayrılmış aralıklar girin (örn. 1-3; 5-8).",
+                "split_equal_empty": "Lütfen geçerli bir parça sayısı girin.",
                 "btn_split": "PDF'i Böl",
 
                 # ── Page Editor ──
@@ -132,9 +142,19 @@ class Translator:
                 # ── Split ──
                 "dz_split_title": "Select PDF File to Split",
                 "label_split_mode": "Split Mode",
-                "opt_split_range": "Split by Page Range",
-                "opt_split_all": "Extract All Pages as Individual PDFs",
+                "opt_split_range": "Specific Page Range (Single Output)",
+                "opt_split_chunk": "Split into Chunks of N Pages",
+                "opt_split_multi_range": "Multiple Range Groups (Separate PDFs)",
+                "opt_split_equal": "Split into N Equal Parts",
+                "opt_split_all": "Split All Pages into Individual PDFs",
                 "label_split_range": "Page Range (e.g. 1-3, 5, 7-10)",
+                "label_split_chunk": "Pages per Chunk",
+                "label_split_multi_range": "Multiple Ranges (Separate by ';')",
+                "label_split_equal": "Number of Equal Parts",
+                "split_range_empty": "Please enter a page range (e.g. 1-3, 5).",
+                "split_chunk_empty": "Please enter a valid page count per chunk.",
+                "split_multi_empty": "Please enter semicolon-separated ranges (e.g. 1-3; 5-8).",
+                "split_equal_empty": "Please enter a valid number of parts.",
                 "btn_split": "Split PDF",
 
                 # ── Page Editor ──
