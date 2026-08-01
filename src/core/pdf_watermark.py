@@ -5,13 +5,11 @@ ReportLab supports transparency properly for watermarks.
 """
 
 from reportlab.pdfgen import canvas
-from reportlab.lib.pagesizes import A4
 from reportlab.lib.colors import Color
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from pypdf import PdfReader, PdfWriter
 import os
-import tempfile
 import io
 import math
 import logging

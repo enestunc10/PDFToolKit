@@ -4,7 +4,6 @@ Handles page rotation, deletion, reordering, and extraction.
 """
 
 from pypdf import PdfReader, PdfWriter
-import os
 import logging
 
 logger = logging.getLogger(__name__)

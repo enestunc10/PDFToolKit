@@ -1,6 +1,7 @@
 from pypdf import PdfWriter, PdfReader
+import os
 import logging
-from src.core.safety import validate_pdf_input, validate_page_count, MAX_PDF_PAGES
+from src.core.safety import validate_pdf_input, normalize_path, MAX_PDF_PAGES
 
 logger = logging.getLogger(__name__)
 
@@ -20,13 +21,21 @@ def merge_pdfs(file_list, output_path, strip_metadata=False):
         if not file_list:
             raise ValueError("Birleştirilecek dosya listesi boş.")
 
-        # Validate all inputs before starting
+        norm_output = normalize_path(output_path)
+        if not norm_output:
+            raise ValueError("Çıktı dosyası yolu boş olamaz.")
+
+        # Normalize and validate all input paths
+        clean_file_list = []
         for pdf in file_list:
-            validate_pdf_input(pdf)
+            clean_pdf = validate_pdf_input(pdf)
+            if clean_pdf == norm_output:
+                raise ValueError("Hata: Çıktı dosyası ile kaynak dosyalardan biri aynı olamaz. Lütfen farklı bir isim veya konum seçin.")
+            clean_file_list.append(clean_pdf)
 
         # Check total page count won't blow up
         total_pages = 0
-        for pdf in file_list:
+        for pdf in clean_file_list:
             with open(pdf, 'rb') as f:
                 reader = PdfReader(f)
                 total_pages += len(reader.pages)
@@ -36,7 +45,7 @@ def merge_pdfs(file_list, output_path, strip_metadata=False):
                 )
 
         merger = PdfWriter()
-        for pdf in file_list:
+        for pdf in clean_file_list:
             merger.append(pdf)
 
         if strip_metadata:
@@ -49,7 +58,7 @@ def merge_pdfs(file_list, output_path, strip_metadata=False):
                 '/ModDate': now
             })
 
-        merger.write(output_path)
+        merger.write(norm_output)
         merger.close()
         return True
     except Exception as e:

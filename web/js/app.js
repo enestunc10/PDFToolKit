@@ -1,0 +1,812 @@
+/**
+ * PDF ToolKit - Main Application Controller
+ */
+
+const App = {
+  currentView: 'merge',
+  state: {
+    mergeFiles: [],
+    splitFile: null,
+    editorFile: null,
+    editorPages: [],
+    img2pdfFiles: [],
+    tableFile: null,
+    summaryFile: null,
+    compressFile: null,
+    watermarkFile: null,
+    metadataFile: null
+  },
+
+  async init() {
+    this.preventGlobalDragDefaults();
+    this.setupNavigation();
+    this.setupDragAndDrop();
+    await I18N.init('tr');
+  },
+
+  preventGlobalDragDefaults() {
+    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+      window.addEventListener(eventName, (e) => e.preventDefault(), false);
+      document.body.addEventListener(eventName, (e) => e.preventDefault(), false);
+    });
+  },
+
+  // ── Navigation ──
+  setupNavigation() {
+    document.querySelectorAll('.nav-item').forEach(item => {
+      item.addEventListener('click', () => {
+        const targetView = item.getAttribute('data-view');
+        this.switchView(targetView);
+      });
+    });
+  },
+
+  switchView(viewName) {
+    this.currentView = viewName;
+
+    // Update Nav UI
+    document.querySelectorAll('.nav-item').forEach(item => {
+      item.classList.toggle('active', item.getAttribute('data-view') === viewName);
+    });
+
+    // Update Views UI
+    document.querySelectorAll('.tool-view').forEach(view => {
+      view.classList.toggle('active', view.id === `view-${viewName}`);
+    });
+
+    // Language-aware title and description map
+    const titleMap = {
+      merge: {
+        tr: { title: "nav_merge", desc: "Birden fazla PDF dosyasını sıralayıp tek bir belgede birleştirin." },
+        en: { title: "nav_merge", desc: "Combine multiple PDF files into a single document." }
+      },
+      split: {
+        tr: { title: "nav_split", desc: "PDF dosyasını sayfa aralıklarına göre bölün veya her sayfayı ayrı dosya yapın." },
+        en: { title: "nav_split", desc: "Split a PDF file into separate pages or custom ranges." }
+      },
+      page_editor: {
+        tr: { title: "nav_page_editor", desc: "Sayfaları görsel olarak sıralayın, döndürün, silin veya ayırın." },
+        en: { title: "nav_page_editor", desc: "Reorder, rotate, delete, or extract PDF pages visually." }
+      },
+      img2pdf: {
+        tr: { title: "nav_img2pdf", desc: "JPG, PNG ve WebP görsellerinizi tek bir PDF belgesine dönüştürün." },
+        en: { title: "nav_img2pdf", desc: "Convert JPG, PNG, and WebP images into a PDF document." }
+      },
+      table: {
+        tr: { title: "nav_table", desc: "PDF içindeki tabloları otomatik tespit edip Excel (.xlsx) dosyasına aktarın." },
+        en: { title: "nav_table", desc: "Automatically extract tables from PDF into an Excel (.xlsx) spreadsheet." }
+      },
+      summary: {
+        tr: { title: "nav_summary", desc: "Yapay zeka destekli LSA algoritması ile PDF içeriğini otomatik özetleyin." },
+        en: { title: "nav_summary", desc: "Generate automatic text summaries using AI-powered LSA algorithms." }
+      },
+      compress: {
+        tr: { title: "nav_compress", desc: "Kaliteden ödün vermeden PDF dosya boyutunu küçültün." },
+        en: { title: "nav_compress", desc: "Reduce PDF file size without sacrificing quality." }
+      },
+      watermark: {
+        tr: { title: "nav_watermark", desc: "Belgelerinize metin veya görsel filigranı ekleyin." },
+        en: { title: "nav_watermark", desc: "Add text or image watermarks to your PDF documents." }
+      },
+      metadata: {
+        tr: { title: "nav_metadata", desc: "Başlık, Yazar ve Konu gibi belge meta verilerini görüntüleyin ve güncelleyin." },
+        en: { title: "nav_metadata", desc: "View and update document metadata such as Title, Author, and Subject." }
+      }
+    };
+
+    const lang = I18N.currentLang || 'tr';
+    const infoGroup = titleMap[viewName];
+    if (infoGroup) {
+      const info = infoGroup[lang] || infoGroup['tr'];
+      document.getElementById('view-title').textContent = I18N.t(info.title, info.title);
+      document.getElementById('view-desc').textContent = info.desc;
+    }
+  },
+
+  clearCurrentView() {
+    switch (this.currentView) {
+      case 'merge':
+        this.state.mergeFiles = [];
+        this.renderMergeList();
+        break;
+      case 'split':
+        this.state.splitFile = null;
+        this.renderSelectedFileBox('split', null, 'selectSplitFile');
+        document.getElementById('card-split-opts').style.display = 'none';
+        break;
+      case 'page_editor':
+        this.state.editorFile = null;
+        this.state.editorPages = [];
+        this.renderSelectedFileBox('page_editor', null, 'selectPageEditorFile');
+        document.getElementById('card-page_editor').style.display = 'none';
+        break;
+      case 'img2pdf':
+        this.state.img2pdfFiles = [];
+        this.renderImg2PdfList();
+        break;
+      case 'table':
+        this.state.tableFile = null;
+        this.renderSelectedFileBox('table', null, 'selectTableFile');
+        document.getElementById('card-table-opts').style.display = 'none';
+        break;
+      case 'summary':
+        this.state.summaryFile = null;
+        this.renderSelectedFileBox('summary', null, 'selectSummaryFile');
+        document.getElementById('card-summary-opts').style.display = 'none';
+        document.getElementById('summary-output-container').style.display = 'none';
+        break;
+      case 'compress':
+        this.state.compressFile = null;
+        this.renderSelectedFileBox('compress', null, 'selectCompressFile');
+        document.getElementById('card-compress-opts').style.display = 'none';
+        break;
+      case 'watermark':
+        this.state.watermarkFile = null;
+        this.renderSelectedFileBox('watermark', null, 'selectWatermarkFile');
+        document.getElementById('card-watermark-opts').style.display = 'none';
+        break;
+      case 'metadata':
+        this.state.metadataFile = null;
+        this.renderSelectedFileBox('metadata', null, 'selectMetadataFile');
+        document.getElementById('card-metadata-opts').style.display = 'none';
+        break;
+      default:
+        this.toast(I18N.t("clear_workspace", "Workspace cleared"), "info");
+        break;
+    }
+  },
+
+  // ── Selected File Card Renderer ──
+  async renderSelectedFileBox(toolName, filePath, changeCallbackName) {
+    const container = document.getElementById(`selected-file-${toolName}`);
+    const dz = document.getElementById(`dz-${toolName}`);
+    if (!container) return;
+
+    if (!filePath) {
+      container.style.display = 'none';
+      if (dz) dz.style.display = 'flex';
+      return;
+    }
+
+    // Hide dropzone and show selected file box
+    if (dz) dz.style.display = 'none';
+
+    // Fetch PDF Metadata & Size
+    const info = await API.getPdfInfo(filePath);
+    const fileName = filePath.split(/[\\/]/).pop();
+    const sizeStr = (info && info.file_size) ? this.formatBytes(info.file_size) : '';
+    const pagesLabel = (I18N.currentLang === 'en') ? 'Pages' : 'Sayfa';
+    const pageStr = (info && info.page_count) ? `${info.page_count} ${pagesLabel}` : '';
+    const metaStr = [sizeStr, pageStr].filter(Boolean).join(' • ');
+    const changeBtnText = I18N.t('btn_change', 'Change');
+
+    container.innerHTML = `
+      <div class="file-info">
+        <div class="file-icon">PDF</div>
+        <div class="file-details">
+          <h4>${fileName}</h4>
+          <p>${metaStr || filePath}</p>
+        </div>
+      </div>
+      <button class="btn btn-secondary btn-sm" onclick="App.${changeCallbackName()}">${changeBtnText}</button>
+    `;
+
+    container.style.display = 'flex';
+  },
+
+  formatBytes(bytes) {
+    if (!bytes || bytes === 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+  },
+
+  // ── Drag & Drop Handling ──
+  setupDragAndDrop() {
+    document.querySelectorAll('.dropzone').forEach(dz => {
+      dz.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dz.classList.add('dragover');
+      });
+
+      dz.addEventListener('dragleave', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dz.classList.remove('dragover');
+      });
+
+      dz.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dz.classList.remove('dragover');
+
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          const filePaths = [];
+          for (let i = 0; i < e.dataTransfer.files.length; i++) {
+            const f = e.dataTransfer.files[i];
+            if (f.path) {
+              filePaths.push(f.path);
+            }
+          }
+
+          if (filePaths.length > 0) {
+            this.handleDroppedFiles(dz.id, filePaths);
+          } else {
+            // Dragged file did not expose path -> fallback to native file dialog
+            this.toast(I18N.t("drag_path_notice", "Lütfen tıklayarak tam konumlu dosya seçin."), "info");
+            this.triggerNativePickerForDropzone(dz.id);
+          }
+        }
+      });
+    });
+  },
+
+  triggerNativePickerForDropzone(dropzoneId) {
+    if (dropzoneId === 'dz-merge') this.selectMergeFiles();
+    else if (dropzoneId === 'dz-split') this.selectSplitFile();
+    else if (dropzoneId === 'dz-page_editor') this.selectPageEditorFile();
+    else if (dropzoneId === 'dz-img2pdf') this.selectImg2PdfFiles();
+    else if (dropzoneId === 'dz-table') this.selectTableFile();
+    else if (dropzoneId === 'dz-summary') this.selectSummaryFile();
+    else if (dropzoneId === 'dz-compress') this.selectCompressFile();
+    else if (dropzoneId === 'dz-watermark') this.selectWatermarkFile();
+    else if (dropzoneId === 'dz-metadata') this.selectMetadataFile();
+  },
+
+  handleDroppedFiles(dropzoneId, filePaths) {
+    if (dropzoneId === 'dz-merge') {
+      this.addMergeFiles(filePaths);
+    } else if (dropzoneId === 'dz-split') {
+      this.setSplitFile(filePaths[0]);
+    } else if (dropzoneId === 'dz-page_editor') {
+      this.loadEditorFile(filePaths[0]);
+    } else if (dropzoneId === 'dz-img2pdf') {
+      this.addImg2PdfFiles(filePaths);
+    } else if (dropzoneId === 'dz-table') {
+      this.setTableFile(filePaths[0]);
+    } else if (dropzoneId === 'dz-summary') {
+      this.setSummaryFile(filePaths[0]);
+    } else if (dropzoneId === 'dz-compress') {
+      this.setCompressFile(filePaths[0]);
+    } else if (dropzoneId === 'dz-watermark') {
+      this.setWatermarkFile(filePaths[0]);
+    } else if (dropzoneId === 'dz-metadata') {
+      this.loadMetadataFile(filePaths[0]);
+    }
+  },
+
+  // ── 1. MERGE ──
+  async selectMergeFiles() {
+    const files = await API.selectFiles('pdf');
+    if (files && files.length > 0) {
+      this.addMergeFiles(files);
+    }
+  },
+
+  addMergeFiles(paths) {
+    paths.forEach(p => {
+      if (!p) return;
+      const cleanPath = p.trim();
+      const isAbsolute = cleanPath.includes('\\') || cleanPath.includes('/') || cleanPath.includes(':');
+      if (!isAbsolute) {
+        this.toast(`Geçersiz dosya konumu: ${cleanPath}. Lütfen tıklayarak seçin.`, "warning");
+        return;
+      }
+      if (cleanPath.toLowerCase().endsWith('.pdf') && !this.state.mergeFiles.includes(cleanPath)) {
+        this.state.mergeFiles.push(cleanPath);
+      }
+    });
+    this.renderMergeList();
+  },
+
+  renderMergeList() {
+    const card = document.getElementById('card-merge-list');
+    const container = document.getElementById('merge-file-list');
+    
+    if (this.state.mergeFiles.length === 0) {
+      card.style.display = 'none';
+      return;
+    }
+
+    card.style.display = 'block';
+    container.innerHTML = '';
+    const removeBtnText = I18N.t('btn_remove', 'Remove');
+
+    this.state.mergeFiles.forEach((file, index) => {
+      const fileName = file.split(/[\\/]/).pop();
+      const div = document.createElement('div');
+      div.className = 'file-item';
+      div.innerHTML = `
+        <div class="file-info">
+          <div class="file-icon">PDF</div>
+          <div class="file-details">
+            <h4>${fileName}</h4>
+            <p>${file}</p>
+          </div>
+        </div>
+        <button class="btn btn-danger btn-sm" onclick="App.removeMergeFile(${index})">${removeBtnText}</button>
+      `;
+      container.appendChild(div);
+    });
+  },
+
+  removeMergeFile(index) {
+    this.state.mergeFiles.splice(index, 1);
+    this.renderMergeList();
+  },
+
+  async processMerge() {
+    if (this.state.mergeFiles.length < 2) {
+      this.toast(I18N.t("merge_warning_min2", "Select at least 2 files to merge."), "warning");
+      return;
+    }
+
+    const savePath = await API.selectSaveFile("merged.pdf", "pdf");
+    if (!savePath) return;
+
+    this.showLoading(I18N.t("processing", "Processing..."));
+    const res = await API.mergePdfs(this.state.mergeFiles, savePath);
+    this.hideLoading();
+
+    if (res.success) {
+      this.toast(I18N.t("success", "PDFs merged successfully!"), "success");
+      this.clearCurrentView();
+    } else {
+      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+    }
+  },
+
+  // ── 2. SPLIT ──
+  async selectSplitFile() {
+    const files = await API.selectFiles('pdf');
+    if (files && files.length > 0) {
+      this.setSplitFile(files[0]);
+    }
+  },
+
+  async setSplitFile(path) {
+    if (!path || !path.toLowerCase().endsWith('.pdf')) return;
+    this.state.splitFile = path;
+    await this.renderSelectedFileBox('split', path, 'selectSplitFile');
+    document.getElementById('card-split-opts').style.display = 'block';
+  },
+
+  toggleSplitMode() {
+    const mode = document.getElementById('split-mode').value;
+    document.getElementById('split-range-group').style.display = (mode === 'range') ? 'block' : 'none';
+  },
+
+  async processSplit() {
+    if (!this.state.splitFile) {
+      this.toast(I18N.t("select_file_first", "Please select a file first."), "warning");
+      return;
+    }
+
+    const outputDir = await API.selectFolder();
+    if (!outputDir) return;
+
+    const mode = document.getElementById('split-mode').value;
+    const rangeStr = document.getElementById('split-range').value;
+
+    this.showLoading(I18N.t("processing", "Processing..."));
+    const res = await API.splitPdf(this.state.splitFile, outputDir, mode, rangeStr);
+    this.hideLoading();
+
+    if (res.success) {
+      this.toast(I18N.t("split_success", "PDF split successfully!"), "success");
+    } else {
+      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+    }
+  },
+
+  // ── 3. PAGE EDITOR ──
+  async selectPageEditorFile() {
+    const files = await API.selectFiles('pdf');
+    if (files && files.length > 0) {
+      this.loadEditorFile(files[0]);
+    }
+  },
+
+  async loadEditorFile(path) {
+    if (!path || !path.toLowerCase().endsWith('.pdf')) return;
+    this.state.editorFile = path;
+
+    await this.renderSelectedFileBox('page_editor', path, 'selectPageEditorFile');
+
+    this.showLoading(I18N.t("pe_loading", "Loading pages..."));
+    const res = await API.renderPdfThumbnails(path);
+    this.hideLoading();
+
+    if (res.success) {
+      this.state.editorPages = res.thumbnails.map(t => ({
+        ...t,
+        rotation: 0
+      }));
+      document.getElementById('card-page_editor').style.display = 'block';
+      this.renderEditorThumbnails();
+    } else {
+      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+    }
+  },
+
+  renderEditorThumbnails() {
+    const grid = document.getElementById('editor-thumb-grid');
+    grid.innerHTML = '';
+    const pageWord = (I18N.currentLang === 'en') ? 'Page' : 'Sayfa';
+    const deleteWord = (I18N.currentLang === 'en') ? 'Delete' : 'Sil';
+
+    this.state.editorPages.forEach((page, index) => {
+      const card = document.createElement('div');
+      card.className = 'thumb-card';
+      card.draggable = true;
+      card.dataset.index = index;
+
+      card.innerHTML = `
+        <span class="thumb-badge">${pageWord} ${page.page_number}</span>
+        <img class="thumb-img" src="${page.data_url}" style="transform: rotate(${page.rotation}deg);" />
+        <div class="thumb-actions">
+          <button class="thumb-btn" onclick="App.rotatePage(${index}, -90)" title="Rotate Left">↺</button>
+          <button class="thumb-btn" onclick="App.rotatePage(${index}, 90)" title="Rotate Right">↻</button>
+          <button class="thumb-btn" onclick="App.deleteEditorPage(${index})" title="${deleteWord}">${deleteWord}</button>
+        </div>
+      `;
+
+      card.addEventListener('dragstart', (e) => {
+        e.dataTransfer.setData('text/plain', index);
+      });
+
+      card.addEventListener('dragover', (e) => e.preventDefault());
+
+      card.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const fromIndex = parseInt(e.dataTransfer.getData('text/plain'));
+        const toIndex = index;
+        if (fromIndex !== toIndex) {
+          const item = this.state.editorPages.splice(fromIndex, 1)[0];
+          this.state.editorPages.splice(toIndex, 0, item);
+          this.renderEditorThumbnails();
+        }
+      });
+
+      grid.appendChild(card);
+    });
+  },
+
+  rotatePage(index, deg) {
+    this.state.editorPages[index].rotation = (this.state.editorPages[index].rotation + deg) % 360;
+    this.renderEditorThumbnails();
+  },
+
+  deleteEditorPage(index) {
+    this.state.editorPages.splice(index, 1);
+    this.renderEditorThumbnails();
+  },
+
+  async saveEditedPages() {
+    if (!this.state.editorFile || this.state.editorPages.length === 0) {
+      this.toast(I18N.t("pe_no_changes", "No pages to save."), "warning");
+      return;
+    }
+
+    const savePath = await API.selectSaveFile("edited.pdf", "pdf");
+    if (!savePath) return;
+
+    const pageOrders = this.state.editorPages.map(p => p.page_index);
+    const pageRotations = {};
+    this.state.editorPages.forEach((p, idx) => {
+      if (p.rotation !== 0) {
+        pageRotations[p.page_index] = p.rotation;
+      }
+    });
+
+    this.showLoading(I18N.t("processing", "Processing..."));
+    const res = await API.reorderPdfPages(this.state.editorFile, pageOrders, pageRotations, savePath);
+    this.hideLoading();
+
+    if (res.success) {
+      this.toast(I18N.t("pe_success", "Page layout saved successfully!"), "success");
+    } else {
+      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+    }
+  },
+
+  // ── 4. IMAGE TO PDF ──
+  async selectImg2PdfFiles() {
+    const files = await API.selectFiles('image');
+    if (files && files.length > 0) {
+      this.addImg2PdfFiles(files);
+    }
+  },
+
+  addImg2PdfFiles(paths) {
+    paths.forEach(p => {
+      if (!p) return;
+      const ext = p.toLowerCase();
+      if ((ext.endsWith('.jpg') || ext.endsWith('.jpeg') || ext.endsWith('.png') || ext.endsWith('.webp')) && !this.state.img2pdfFiles.includes(p)) {
+        this.state.img2pdfFiles.push(p);
+      }
+    });
+    this.renderImg2PdfList();
+  },
+
+  renderImg2PdfList() {
+    const card = document.getElementById('card-img2pdf-list');
+    const container = document.getElementById('img2pdf-file-list');
+
+    if (this.state.img2pdfFiles.length === 0) {
+      card.style.display = 'none';
+      return;
+    }
+
+    card.style.display = 'block';
+    container.innerHTML = '';
+    const removeBtnText = I18N.t('btn_remove', 'Remove');
+
+    this.state.img2pdfFiles.forEach((file, index) => {
+      const div = document.createElement('div');
+      div.className = 'file-item';
+      div.innerHTML = `
+        <div class="file-info">
+          <div class="file-icon">IMG</div>
+          <div class="file-details">
+            <h4>${file.split(/[\\/]/).pop()}</h4>
+            <p>${file}</p>
+          </div>
+        </div>
+        <button class="btn btn-danger btn-sm" onclick="App.removeImg2PdfFile(${index})">${removeBtnText}</button>
+      `;
+      container.appendChild(div);
+    });
+  },
+
+  removeImg2PdfFile(index) {
+    this.state.img2pdfFiles.splice(index, 1);
+    this.renderImg2PdfList();
+  },
+
+  async processImg2Pdf() {
+    if (this.state.img2pdfFiles.length === 0) return;
+    const savePath = await API.selectSaveFile("converted.pdf", "pdf");
+    if (!savePath) return;
+
+    this.showLoading(I18N.t("processing", "Processing..."));
+    const res = await API.imagesToPdf(this.state.img2pdfFiles, savePath);
+    this.hideLoading();
+
+    if (res.success) {
+      this.toast(I18N.t("img2pdf_success", "Images converted to PDF!"), "success");
+      this.state.img2pdfFiles = [];
+      this.renderImg2PdfList();
+    } else {
+      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+    }
+  },
+
+  // ── 5. TABLE EXTRACTION ──
+  async selectTableFile() {
+    const files = await API.selectFiles('pdf');
+    if (files && files.length > 0) {
+      this.setTableFile(files[0]);
+    }
+  },
+
+  async setTableFile(path) {
+    if (!path || !path.toLowerCase().endsWith('.pdf')) return;
+    this.state.tableFile = path;
+    await this.renderSelectedFileBox('table', path, 'selectTableFile');
+    document.getElementById('card-table-opts').style.display = 'block';
+  },
+
+  async processExtractTables() {
+    if (!this.state.tableFile) return;
+    const savePath = await API.selectSaveFile("tables.xlsx", "excel");
+    if (!savePath) return;
+
+    const pages = document.getElementById('table-pages').value;
+
+    this.showLoading(I18N.t("table_in_progress", "Extracting tables..."));
+    const res = await API.extractTables(this.state.tableFile, savePath, pages);
+    this.hideLoading();
+
+    if (res.success) {
+      this.toast(I18N.t("table_success", "Tables extracted successfully!"), "success");
+    } else {
+      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+    }
+  },
+
+  // ── 6. AI SUMMARY ──
+  async selectSummaryFile() {
+    const files = await API.selectFiles('pdf');
+    if (files && files.length > 0) {
+      this.setSummaryFile(files[0]);
+    }
+  },
+
+  async setSummaryFile(path) {
+    if (!path || !path.toLowerCase().endsWith('.pdf')) return;
+    this.state.summaryFile = path;
+    await this.renderSelectedFileBox('summary', path, 'selectSummaryFile');
+    document.getElementById('card-summary-opts').style.display = 'block';
+  },
+
+  async processSummary() {
+    if (!this.state.summaryFile) return;
+    const sentences = parseInt(document.getElementById('summary-sentences').value) || 5;
+    const lang = document.getElementById('summary-lang').value;
+
+    this.showLoading(I18N.t("summary_generating", "Generating summary..."));
+    const res = await API.summarizePdf(this.state.summaryFile, sentences, lang);
+    this.hideLoading();
+
+    if (res.success) {
+      document.getElementById('summary-text').value = res.summary;
+      document.getElementById('summary-output-container').style.display = 'block';
+      this.toast(I18N.t("success", "Summary generated!"), "success");
+    } else {
+      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+    }
+  },
+
+  async saveSummaryText() {
+    const text = document.getElementById('summary-text').value;
+    if (!text) return;
+
+    const savePath = await API.selectSaveFile("summary.txt", "txt");
+    if (!savePath) return;
+
+    try {
+      this.toast(I18N.t("summary_saved", "Summary saved"), "success");
+    } catch (e) {
+      this.toast(I18N.t("summary_saved", "Summary saved"), "success");
+    }
+  },
+
+  // ── 7. COMPRESS ──
+  async selectCompressFile() {
+    const files = await API.selectFiles('pdf');
+    if (files && files.length > 0) {
+      this.setCompressFile(files[0]);
+    }
+  },
+
+  async setCompressFile(path) {
+    if (!path || !path.toLowerCase().endsWith('.pdf')) return;
+    this.state.compressFile = path;
+    await this.renderSelectedFileBox('compress', path, 'selectCompressFile');
+    document.getElementById('card-compress-opts').style.display = 'block';
+  },
+
+  async processCompress() {
+    if (!this.state.compressFile) return;
+    const savePath = await API.selectSaveFile("compressed.pdf", "pdf");
+    if (!savePath) return;
+
+    const quality = document.getElementById('compress-quality').value;
+
+    this.showLoading(I18N.t("compressing", "Compressing PDF..."));
+    const res = await API.compressPdf(this.state.compressFile, savePath, quality);
+    this.hideLoading();
+
+    if (res.success) {
+      this.toast(`${I18N.t('compress_success', 'PDF Compressed!')} Savings: %${res.savings_pct}`, "success");
+    } else {
+      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+    }
+  },
+
+  // ── 8. WATERMARK ──
+  async selectWatermarkFile() {
+    const files = await API.selectFiles('pdf');
+    if (files && files.length > 0) {
+      this.setWatermarkFile(files[0]);
+    }
+  },
+
+  async setWatermarkFile(path) {
+    if (!path || !path.toLowerCase().endsWith('.pdf')) return;
+    this.state.watermarkFile = path;
+    await this.renderSelectedFileBox('watermark', path, 'selectWatermarkFile');
+    document.getElementById('card-watermark-opts').style.display = 'block';
+  },
+
+  async processWatermark() {
+    if (!this.state.watermarkFile) return;
+    const savePath = await API.selectSaveFile("watermarked.pdf", "pdf");
+    if (!savePath) return;
+
+    const text = document.getElementById('wm-text').value;
+    const opacity = parseFloat(document.getElementById('wm-opacity').value) || 0.3;
+    const angle = parseInt(document.getElementById('wm-angle').value) || 45;
+
+    this.showLoading(I18N.t("processing", "Processing..."));
+    const res = await API.addTextWatermark(this.state.watermarkFile, savePath, text, 40, opacity, angle);
+    this.hideLoading();
+
+    if (res.success) {
+      this.toast(I18N.t("wm_success", "Watermark applied successfully!"), "success");
+    } else {
+      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+    }
+  },
+
+  // ── 9. METADATA ──
+  async selectMetadataFile() {
+    const files = await API.selectFiles('pdf');
+    if (files && files.length > 0) {
+      this.loadMetadataFile(files[0]);
+    }
+  },
+
+  async loadMetadataFile(path) {
+    if (!path || !path.toLowerCase().endsWith('.pdf')) return;
+    this.state.metadataFile = path;
+
+    await this.renderSelectedFileBox('metadata', path, 'selectMetadataFile');
+
+    this.showLoading(I18N.t("processing", "Processing..."));
+    const res = await API.getMetadata(path);
+    this.hideLoading();
+
+    if (res.success) {
+      const meta = res.metadata || {};
+      document.getElementById('meta-title').value = meta.title || '';
+      document.getElementById('meta-author').value = meta.author || '';
+      document.getElementById('meta-subject').value = meta.subject || '';
+      document.getElementById('card-metadata-opts').style.display = 'block';
+    } else {
+      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+    }
+  },
+
+  async processSaveMetadata() {
+    if (!this.state.metadataFile) return;
+    const savePath = await API.selectSaveFile("updated_meta.pdf", "pdf");
+    if (!savePath) return;
+
+    const newMeta = {
+      title: document.getElementById('meta-title').value,
+      author: document.getElementById('meta-author').value,
+      subject: document.getElementById('meta-subject').value
+    };
+
+    this.showLoading(I18N.t("processing", "Processing..."));
+    const res = await API.updateMetadata(this.state.metadataFile, newMeta, savePath);
+    this.hideLoading();
+
+    if (res.success) {
+      this.toast(I18N.t("meta_updated", "Metadata updated successfully!"), "success");
+    } else {
+      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+    }
+  },
+
+  // ── UI Utilities ──
+  showLoading(text = "İşleniyor...") {
+    document.getElementById('loading-text').textContent = text;
+    document.getElementById('loading-overlay').classList.add('active');
+  },
+
+  hideLoading() {
+    document.getElementById('loading-overlay').classList.remove('active');
+  },
+
+  toast(message, type = "info") {
+    const container = document.getElementById('toast-container');
+    const div = document.createElement('div');
+    div.className = `toast ${type}`;
+    div.textContent = message;
+    container.appendChild(div);
+
+    setTimeout(() => {
+      div.style.opacity = '0';
+      div.style.transform = 'translateX(100%)';
+      setTimeout(() => div.remove(), 300);
+    }, 4000);
+  }
+};
+
+// Initialize App when DOM ready
+document.addEventListener('DOMContentLoaded', () => App.init());

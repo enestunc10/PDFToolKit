@@ -112,16 +112,22 @@ def update_metadata(input_path, output_path, metadata_dict):
             # Update metadata
             metadata = {}
             
-            if metadata_dict.get('Title'):
-                metadata['/Title'] = metadata_dict['Title']
-            if metadata_dict.get('Author'):
-                metadata['/Author'] = metadata_dict['Author']
-            if metadata_dict.get('Subject'):
-                metadata['/Subject'] = metadata_dict['Subject']
-            if metadata_dict.get('Keywords'):
-                metadata['/Keywords'] = metadata_dict['Keywords']
-            if metadata_dict.get('Creator'):
-                metadata['/Creator'] = metadata_dict['Creator']
+            title = metadata_dict.get('Title') or metadata_dict.get('title')
+            author = metadata_dict.get('Author') or metadata_dict.get('author')
+            subject = metadata_dict.get('Subject') or metadata_dict.get('subject')
+            keywords = metadata_dict.get('Keywords') or metadata_dict.get('keywords')
+            creator = metadata_dict.get('Creator') or metadata_dict.get('creator')
+
+            if title:
+                metadata['/Title'] = title
+            if author:
+                metadata['/Author'] = author
+            if subject:
+                metadata['/Subject'] = subject
+            if keywords:
+                metadata['/Keywords'] = keywords
+            if creator:
+                metadata['/Creator'] = creator
             
             # Always set Producer to our app
             metadata['/Producer'] = 'PDFToolKit'

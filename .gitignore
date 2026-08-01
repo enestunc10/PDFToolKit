@@ -42,6 +42,11 @@ test_content.pdf
 test_input.pdf
 watermark_only.pdf
 
+# Test scripts & suite
+test_all_modules.py
+test_functional.py
+tests/
+
 # Logs
 *.log
 
@@ -60,3 +65,11 @@ build/
 # Backup files
 *.bak
 *.orig
+
+# Agent context files
+AGENT.md
+AGENTS.md
+CONTEXT.md
+docs/
+
+

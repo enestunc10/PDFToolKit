@@ -56,14 +56,15 @@ def extract_text_from_pdf(pdf_path):
         logger.error(f"Text extraction error: {e}")
         return ""
 
-def summarize_pdf(input_path, length_mode="medium", language="english"):
+def summarize_pdf(input_path, length_mode="medium", language="turkish", sentence_count=None):
     """
     Summarizes a PDF file.
     
     Args:
         input_path (str): Path to PDF.
-        length_mode (str): 'short', 'medium', 'detailed'.
+        length_mode (str or int): 'short', 'medium', 'detailed' or sentence count integer.
         language (str): Language for stop words/stemmer.
+        sentence_count (int, optional): Direct sentence count.
         
     Returns:
         str: Summary text.
@@ -75,17 +76,21 @@ def summarize_pdf(input_path, length_mode="medium", language="english"):
     
     text = extract_text_from_pdf(input_path)
     if not text or not text.strip():
-        return "Could not extract text from PDF. The file might be empty or scanned (image-based). Try OCR first."
+        return "Could not extract text from PDF. The file might be empty or scanned (image-based)."
 
-    # Determine sentence count based on mode
-    # This is a heuristic.
-    sentence_count = 5
-    if length_mode == "short":
-        sentence_count = 3
+    # Determine sentence count
+    if sentence_count is not None:
+        target_sentences = max(1, int(sentence_count))
+    elif isinstance(length_mode, int):
+        target_sentences = max(1, length_mode)
+    elif length_mode == "short":
+        target_sentences = 3
     elif length_mode == "medium":
-        sentence_count = 7
+        target_sentences = 7
     elif length_mode == "detailed":
-        sentence_count = 15
+        target_sentences = 15
+    else:
+        target_sentences = 5
 
     try:
         parser = PlaintextParser.from_string(text, Tokenizer(language))
@@ -94,13 +99,12 @@ def summarize_pdf(input_path, length_mode="medium", language="english"):
         summarizer.stop_words = get_stop_words(language)
 
         summary = []
-        for sentence in summarizer(parser.document, sentence_count):
+        for sentence in summarizer(parser.document, target_sentences):
             summary.append(str(sentence))
 
         if not summary:
             return "Could not generate summary. Text might be too short."
 
-        # return "\n\n".join(summary)
-        return summary
+        return "\n\n".join(summary)
     except Exception as e:
         return f"Summarization Error: {e}"

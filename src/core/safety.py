@@ -3,7 +3,7 @@ Shared safety limits and sanitizers for user-supplied files.
 """
 
 import os
-
+import urllib.parse
 
 MAX_PDF_FILE_SIZE = 250 * 1024 * 1024
 MAX_IMAGE_FILE_SIZE = 100 * 1024 * 1024
@@ -16,6 +16,22 @@ MAX_SUMMARY_TEXT_CHARS = 500_000
 PDF_EXTENSIONS = {".pdf"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"}
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20")
+
+
+def normalize_path(path):
+    """
+    Cleans up file paths from JavaScript/UI (removes file:// schemes, quotes, %20 encoding, slashes).
+    """
+    if not path:
+        return ""
+    path_str = str(path).strip().strip('"').strip("'")
+    if path_str.startswith("file:///"):
+        path_str = path_str[8:]
+    elif path_str.startswith("file://"):
+        path_str = path_str[7:]
+    
+    path_str = urllib.parse.unquote(path_str)
+    return os.path.normpath(path_str)
 
 
 def format_size(size_bytes):
@@ -31,7 +47,7 @@ def validate_file_path(path, allowed_extensions=None, max_size=None, label="File
     if not path:
         raise ValueError(f"{label} path is empty.")
 
-    path = os.fspath(path)
+    path = normalize_path(path)
     if not os.path.isfile(path):
         raise FileNotFoundError(f"{label} not found: {path}")
 
