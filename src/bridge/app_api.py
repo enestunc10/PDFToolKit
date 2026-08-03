@@ -45,6 +45,9 @@ logger = logging.getLogger(__name__)
 # concurrent calls (e.g. a double-triggered operation) would race on the same
 # PDFs/temp files. Serialize file-processing operations with a single lock.
 _OPERATION_LOCK = threading.Lock()
+# Separate lock for drop operations so large base64 decode + disk write
+# doesn't block PDF processing operations (merge/split/compress/etc.).
+_DROP_LOCK = threading.Lock()
 
 
 def _serialized(method):
@@ -65,9 +68,14 @@ def _friendly_pdf_error(exc, fallback):
     low = str(exc).lower()
     if "password" in low or "encrypted" in low or "decrypt" in low or "pdf_crypt" in low:
         return ENCRYPTED_PDF_MESSAGE
-    # Turkish app messages contain Turkish diacritics; leave them untouched so
-    # wrappers like "Sıkıştırma hatası: ..." keep their context.
+    # Turkish app messages contain Turkish diacritics; keep the user-facing
+    # wrapper but strip raw inner exception details that may leak after a colon.
+    # e.g. "Sıkıştırma hatası: <raw pypdf error>" → "Sıkıştırma hatası."
     if any(ch in fallback for ch in "şğüöçıİŞĞÜÖÇ"):
+        if ": " in fallback:
+            # Keep only the Turkish wrapper prefix, drop the raw suffix
+            prefix = fallback.split(": ", 1)[0]
+            return prefix + "."
         return fallback
     low_fallback = fallback.lower()
     if any(tok in low_fallback for tok in (
@@ -172,82 +180,82 @@ class BridgeAPI:
             logger.error(f"Error opening folder dialog: {e}")
             return None
 
-    @_serialized
     def save_dropped_file(self, filename: str, data_url: str) -> Dict[str, Any]:
         """
         Saves a file dropped in JS (base64 data URL) into a temporary directory
         and returns its local absolute path.
-        Serialized with other file operations so the shared temp directory's
-        cleanup cannot race with an operation that is reading a dropped file.
+        Uses a dedicated _DROP_LOCK (not the global _OPERATION_LOCK) so large
+        file drops don't block PDF processing operations.
         """
-        try:
-            import tempfile
-            import uuid
-            import time
-
-            drop_dir = os.path.join(tempfile.gettempdir(), "pdftoolkit_drops")
-            os.makedirs(drop_dir, exist_ok=True)
-
-            # Clean up dropped files older than 24 hours, but never delete a
-            # file that was already handed to the frontend (it may still be
-            # referenced in a merge/editor list) until it is > 7 days old.
-            now = time.time()
+        with _DROP_LOCK:
             try:
-                for old_file in os.listdir(drop_dir):
-                    old_path = os.path.join(drop_dir, old_file)
-                    try:
-                        stat = os.stat(old_path)
-                    except (OSError, FileNotFoundError):
-                        continue
-                    if stat.st_mtime >= now - 86400:
-                        continue
-                    if old_file in self._active_drops:
-                        if stat.st_mtime >= now - 7 * 86400:
+                import tempfile
+                import uuid
+                import time
+
+                drop_dir = os.path.join(tempfile.gettempdir(), "pdftoolkit_drops")
+                os.makedirs(drop_dir, exist_ok=True)
+
+                # Clean up dropped files older than 24 hours, but never delete a
+                # file that was already handed to the frontend (it may still be
+                # referenced in a merge/editor list) until it is > 7 days old.
+                now = time.time()
+                try:
+                    for old_file in os.listdir(drop_dir):
+                        old_path = os.path.join(drop_dir, old_file)
+                        try:
+                            stat = os.stat(old_path)
+                        except (OSError, FileNotFoundError):
                             continue
-                        self._active_drops.discard(old_file)
-                    os.remove(old_path)
-            except OSError:
-                pass
+                        if stat.st_mtime >= now - 86400:
+                            continue
+                        if old_file in self._active_drops:
+                            if stat.st_mtime >= now - 7 * 86400:
+                                continue
+                            self._active_drops.discard(old_file)
+                        os.remove(old_path)
+                except OSError:
+                    pass
 
-            clean_name = os.path.basename(filename) or "dropped_file.pdf"
-            ext = os.path.splitext(clean_name)[1].lower()
-            allowed_exts = {e.lower() for e in (PDF_EXTENSIONS | IMAGE_EXTENSIONS)}
-            if ext not in allowed_exts:
-                return {"success": False, "error": f"Geçersiz dosya türü ({ext}). Yalnızca PDF ve Görsel dosyaları desteklenir."}
+                clean_name = os.path.basename(filename) or "dropped_file.pdf"
+                ext = os.path.splitext(clean_name)[1].lower()
+                allowed_exts = {e.lower() for e in (PDF_EXTENSIONS | IMAGE_EXTENSIONS)}
+                if ext not in allowed_exts:
+                    return {"success": False, "error": f"Geçersiz dosya türü ({ext}). Yalnızca PDF ve Görsel dosyaları desteklenir."}
 
-            max_size = MAX_PDF_FILE_SIZE if ext in PDF_EXTENSIONS else MAX_IMAGE_FILE_SIZE
-            if not isinstance(data_url, str):
-                return {"success": False, "error": "Dropped file data is invalid."}
+                max_size = MAX_PDF_FILE_SIZE if ext in PDF_EXTENSIONS else MAX_IMAGE_FILE_SIZE
+                if not isinstance(data_url, str):
+                    return {"success": False, "error": "Dropped file data is invalid."}
 
-            if "," in data_url:
-                _, encoded = data_url.split(",", 1)
-            else:
-                encoded = data_url
+                if "," in data_url:
+                    _, encoded = data_url.split(",", 1)
+                else:
+                    encoded = data_url
 
-            max_encoded_size = ((max_size + 2) // 3) * 4
-            if len(encoded) > max_encoded_size:
-                return {"success": False, "error": "Dropped file is too large."}
+                max_encoded_size = ((max_size + 2) // 3) * 4
+                if len(encoded) > max_encoded_size:
+                    return {"success": False, "error": "Dropped file is too large."}
 
-            try:
-                file_bytes = base64.b64decode(encoded, validate=True)
-            except (ValueError, binascii.Error):
-                return {"success": False, "error": "Dropped file data is not valid base64."}
+                try:
+                    file_bytes = base64.b64decode(encoded, validate=True)
+                except (ValueError, binascii.Error):
+                    return {"success": False, "error": "Dropped file data is not valid base64."}
 
-            if len(file_bytes) > max_size:
-                return {"success": False, "error": "Dropped file is too large."}
+                if len(file_bytes) > max_size:
+                    return {"success": False, "error": "Dropped file is too large."}
 
-            unique_name = f"{uuid.uuid4().hex[:8]}_{clean_name}"
-            target_path = os.path.join(drop_dir, unique_name)
+                unique_name = f"{uuid.uuid4().hex[:8]}_{clean_name}"
+                target_path = os.path.join(drop_dir, unique_name)
 
-            with open(target_path, "wb") as f:
-                f.write(file_bytes)
+                with open(target_path, "wb") as f:
+                    f.write(file_bytes)
 
-            self._active_drops.add(unique_name)
+                self._active_drops.add(unique_name)
 
-            return {"success": True, "file_path": normalize_path(target_path)}
-        except Exception as e:
-            logger.error(f"Error saving dropped file: {e}")
-            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
+                return {"success": True, "file_path": normalize_path(target_path)}
+            except Exception as e:
+                logger.error(f"Error saving dropped file: {e}")
+                return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     def save_text_file(self, file_path: str, content: str) -> Dict[str, Any]:
         """Saves text content to specified file path."""

@@ -105,28 +105,36 @@ def _is_likely_header(first_row, data_rows):
     if numeric_count == len(non_empty_cells):
         return False
 
-    # Compare numeric ratio of first row vs. data rows
-    if len(data_rows) >= 2:
-        def row_numeric_ratio(row):
-            cells = [cell for cell in row if cell is not None and str(cell).strip()]
-            if not cells:
-                return 0
-            num = 0
-            for cell in cells:
-                try:
-                    float(str(cell).replace(',', '.').replace(' ', ''))
-                    num += 1
-                except (ValueError, TypeError):
-                    pass
-            return num / len(cells)
+    # Compare numeric ratio of first row vs. data rows.
+    # We need at least 1 data row to compare against (was >= 2, which skipped
+    # the comparison for 2-row tables and unconditionally returned True).
+    def row_numeric_ratio(row):
+        cells = [cell for cell in row if cell is not None and str(cell).strip()]
+        if not cells:
+            return 0
+        num = 0
+        for cell in cells:
+            try:
+                float(str(cell).replace(',', '.').replace(' ', ''))
+                num += 1
+            except (ValueError, TypeError):
+                pass
+        return num / len(cells)
 
-        first_ratio = row_numeric_ratio(first_row)
-        data_ratios = [row_numeric_ratio(r) for r in data_rows[:5]]
-        avg_data_ratio = sum(data_ratios) / len(data_ratios) if data_ratios else 0
+    first_ratio = row_numeric_ratio(first_row)
+    data_ratios = [row_numeric_ratio(r) for r in data_rows[:5]]
+    avg_data_ratio = sum(data_ratios) / len(data_ratios) if data_ratios else 0
 
-        # If first row has similar numeric ratio to data rows, it's likely data not header
-        if abs(first_ratio - avg_data_ratio) < 0.2 and first_ratio > 0.3:
-            return False
+    # If first row has similar numeric ratio to data rows, it's likely data not header.
+    # A first row that looks just like the data rows (similar ratio, or both low-numeric)
+    # should not be treated as a header.
+    if first_ratio > 0.3 and abs(first_ratio - avg_data_ratio) < 0.2:
+        return False
+
+    # If the first row and data rows are both text-heavy (low numeric ratio) and
+    # their ratios are similar, the first row is likely data, not a header.
+    if abs(first_ratio - avg_data_ratio) < 0.15:
+        return False
 
     return True
 

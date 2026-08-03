@@ -115,6 +115,24 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
     opacity = max(0.0, min(1.0, opacity))
 
     buffer = io.BytesIO()
+
+    # Cap page dimensions to prevent resource exhaustion from crafted PDFs with
+    # enormous MediaBox values. The tile loop iterates proportionally to
+    # (width/step_x)*(height/step_y); without a cap, a 1M×1M pt page would
+    # produce ~52M draw calls. Use the same 80M pixel budget as the thumbnail
+    # and rasterize renderers (at 1 pt ≈ 1 unit, this gives ~8944×8944 pt max).
+    MAX_WATERMARK_AREA = 80_000_000  # points²
+    page_area = float(width) * float(height)
+    if page_area > MAX_WATERMARK_AREA:
+        scale = (MAX_WATERMARK_AREA / page_area) ** 0.5
+        width = width * scale
+        height = height * scale
+        logger.warning(
+            "Watermark page dimensions capped from %.0fx%.0f to %.0fx%.0f "
+            "(area exceeded %d pt² budget)",
+            width / scale, height / scale, width, height, MAX_WATERMARK_AREA,
+        )
+
     c = canvas.Canvas(buffer, pagesize=(width, height))
     
     # Parse hex color

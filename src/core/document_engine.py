@@ -452,9 +452,16 @@ class PDFDocumentEngine:
 
                 elif mode == "chunk":
                     try:
-                        chunk_size = max(1, int(str(range_expression or "").strip()))
+                        chunk_size = int(str(range_expression or "").strip())
                     except (ValueError, TypeError, AttributeError):
-                        chunk_size = 5
+                        raise ValueError(
+                            f"Geçersiz chunk boyutu: '{range_expression}'. "
+                            "Lütfen pozitif bir tam sayı girin (örn. 5)."
+                        )
+                    if chunk_size < 1:
+                        raise ValueError(
+                            f"Chunk boyutu en az 1 olmalıdır (girilen: {chunk_size})."
+                        )
 
                     part_num = 1
                     for start_idx in range(0, total_pages, chunk_size):
@@ -499,9 +506,17 @@ class PDFDocumentEngine:
 
                 elif mode == "equal_parts":
                     try:
-                        num_parts = max(1, min(total_pages, int(str(range_expression or "").strip())))
+                        num_parts = int(str(range_expression or "").strip())
                     except (ValueError, TypeError, AttributeError):
-                        num_parts = 2
+                        raise ValueError(
+                            f"Geçersiz parça sayısı: '{range_expression}'. "
+                            "Lütfen pozitif bir tam sayı girin (örn. 4)."
+                        )
+                    if num_parts < 1:
+                        raise ValueError(
+                            f"Parça sayısı en az 1 olmalıdır (girilen: {num_parts})."
+                        )
+                    num_parts = min(num_parts, total_pages)
 
                     # Distribute pages as evenly as possible across exactly
                     # num_parts files: every part gets base_size pages and the
