@@ -543,7 +543,7 @@ const App = {
 
       card.innerHTML = `
         <span class="thumb-badge">${pageWord} ${page.page_number}</span>
-        <img class="thumb-img" src="${page.data_url}" style="transform: rotate(${page.rotation}deg);" />
+        <img class="thumb-img" draggable="false" src="${page.data_url}" style="transform: rotate(${page.rotation}deg);" />
         <div class="thumb-actions">
           <button class="thumb-btn" onclick="App.rotatePage(${index}, -90)" title="Rotate Left">↺</button>
           <button class="thumb-btn" onclick="App.rotatePage(${index}, 90)" title="Rotate Right">↻</button>
@@ -552,21 +552,52 @@ const App = {
       `;
 
       card.addEventListener('dragstart', (e) => {
-        e.dataTransfer.setData('text/plain', index);
+        this._draggedEditorIndex = index;
+        e.dataTransfer.effectAllowed = 'move';
+        try {
+          e.dataTransfer.setData('text/plain', index.toString());
+        } catch (err) {}
+        card.classList.add('dragging');
       });
 
-      card.addEventListener('dragover', (e) => e.preventDefault());
+      card.addEventListener('dragend', () => {
+        this._draggedEditorIndex = null;
+        grid.querySelectorAll('.thumb-card').forEach(c => {
+          c.classList.remove('dragging', 'drag-over');
+        });
+      });
+
+      card.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'move';
+        card.classList.add('drag-over');
+      });
+
+      card.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        card.classList.add('drag-over');
+      });
+
+      card.addEventListener('dragleave', () => {
+        card.classList.remove('drag-over');
+      });
 
       card.addEventListener('drop', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const rawIndex = e.dataTransfer.getData('text/plain');
-        const fromIndex = parseInt(rawIndex, 10);
+        card.classList.remove('drag-over');
+
+        let fromIndex = this._draggedEditorIndex;
+        if (fromIndex === null || fromIndex === undefined) {
+          const rawIndex = e.dataTransfer.getData('text/plain');
+          fromIndex = parseInt(rawIndex, 10);
+        }
+
         const toIndex = index;
         if (!isNaN(fromIndex) && fromIndex >= 0 && fromIndex < this.state.editorPages.length && fromIndex !== toIndex) {
           const item = this.state.editorPages.splice(fromIndex, 1)[0];
-          const adjustedToIndex = fromIndex < toIndex ? toIndex - 1 : toIndex;
-          this.state.editorPages.splice(adjustedToIndex, 0, item);
+          this.state.editorPages.splice(toIndex, 0, item);
           this.renderEditorThumbnails();
         }
       });
