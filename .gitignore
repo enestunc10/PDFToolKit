@@ -29,10 +29,17 @@ dummy*.pdf
 *_unlocked*.pdf
 *_compressed*.pdf
 *_split*.pdf
-*_ocr*.txt
-*_ocr*.pdf
+*_merged*.pdf
+*_edited*.pdf
+*_extracted*.pdf
+*_deleted*.pdf
+*_converted*.pdf
+*_summary.txt
+*_metadata*.pdf
 *_watermarked*.pdf
 *_tables.xlsx
+*_part*.pdf
+*_group*.pdf
 *_out.pdf
 
 # Test images (keep test scripts, exclude generated/test media)

@@ -499,6 +499,7 @@ class PDFDocumentEngine:
             metadata_policy = MetadataPolicy(MetadataPolicy.PRESERVE)
 
         output_files = []
+        output_files = []
         staged_parts = []
 
         try:
@@ -559,7 +560,7 @@ class PDFDocumentEngine:
                             writer.add_page(reader.pages[p])
 
                         metadata_policy.apply(reader, writer)
-                        out_path = os.path.join(clean_dir, f"{base_name}_parca_{part_num}_sayfa_{start_idx+1}-{end_idx}.pdf")
+                        out_path = os.path.join(clean_dir, f"{base_name}_part_{part_num}_page_{start_idx+1}-{end_idx}.pdf")
                         if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
                             raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
 
@@ -585,7 +586,7 @@ class PDFDocumentEngine:
                             writer.add_page(reader.pages[p])
 
                         metadata_policy.apply(reader, writer)
-                        out_path = os.path.join(clean_dir, f"{base_name}_grup_{grp_idx}.pdf")
+                        out_path = os.path.join(clean_dir, f"{base_name}_group_{grp_idx}.pdf")
                         if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
                             raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
 
@@ -610,11 +611,6 @@ class PDFDocumentEngine:
                             "fazla olamaz."
                         )
 
-                    # Distribute pages as evenly as possible across exactly
-                    # num_parts files: every part gets base_size pages and the
-                    # first `extra_parts` parts get one extra page. The previous
-                    # ceil()-based sizing silently produced fewer files than the
-                    # requested count (e.g. 5 pages into 4 parts made only 3 files).
                     base_size, extra_parts = divmod(total_pages, num_parts)
                     start_idx = 0
                     for part_num in range(1, num_parts + 1):
@@ -624,29 +620,17 @@ class PDFDocumentEngine:
                             writer.add_page(reader.pages[p])
 
                         metadata_policy.apply(reader, writer)
-                        out_path = os.path.join(clean_dir, f"{base_name}_esit_parca_{part_num}.pdf")
+                        out_path = os.path.join(clean_dir, f"{base_name}_part_{part_num}.pdf")
                         if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
                             raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
 
                         staged_parts.append((_stage_split_part(writer, out_path), out_path))
                         output_files.append(out_path)
                         start_idx = end_idx
-        except Exception:
-            for temp_path, _ in staged_parts:
-                try:
-                    os.remove(temp_path)
-                except OSError:
-                    pass
-            raise
 
-        # Promote staged parts to their final names. If any rename fails
-        # (e.g. a target file is locked on Windows), remove the parts that
-        # have not been renamed yet so a failed split leaves no stray
-        # `.part` temp files behind. Already-promoted finals are left as-is:
-        # the raised error already signals the failure to the caller.
-        try:
             for temp_path, final_path in staged_parts:
                 os.replace(temp_path, final_path)
+
         except Exception:
             for temp_path, _ in staged_parts:
                 try:

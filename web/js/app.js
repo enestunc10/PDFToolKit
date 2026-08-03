@@ -364,8 +364,8 @@ const App = {
     const originView = this.currentView;
     this.state._operationInProgress = true;
     try {
-      const base = this.getBaseFileName(this.state.mergeFiles[0], "belgeler");
-      const savePath = await API.selectSaveFile(`${base}_birlesdirilmis.pdf`, "pdf");
+      const base = this.getBaseFileName(this.state.mergeFiles[0], "documents");
+      const savePath = await API.selectSaveFile(`${base}_merged.pdf`, "pdf");
       if (!savePath) return;
 
       this.showLoading(I18N.t("processing", "Processing..."));
@@ -625,8 +625,8 @@ const App = {
 
     this.state._operationInProgress = true;
     try {
-      const base = this.getBaseFileName(this.state.editorFile, "duzenlenmis");
-      const savePath = await API.selectSaveFile(`${base}_duzenlendi.pdf`, "pdf");
+      const base = this.getBaseFileName(this.state.editorFile, "edited");
+      const savePath = await API.selectSaveFile(`${base}_edited.pdf`, "pdf");
       if (!savePath) return;
 
       const pageOrders = this.state.editorPages.map(p => p.page_index);
@@ -654,8 +654,8 @@ const App = {
   async extractPdfPages(filePath, pageNumbers, savePath = "") {
     if (!filePath || !pageNumbers || pageNumbers.length === 0) return { success: false, error: "Invalid parameters" };
     if (!savePath) {
-      const base = this.getBaseFileName(filePath, "sayfalar");
-      savePath = await API.selectSaveFile(`${base}_cikartildi.pdf`, "pdf");
+      const base = this.getBaseFileName(filePath, "pages");
+      savePath = await API.selectSaveFile(`${base}_extracted.pdf`, "pdf");
       if (!savePath) return { success: false, error: "Save path not selected" };
     }
     this.showLoading(I18N.t("processing", "Processing..."));
@@ -670,8 +670,8 @@ const App = {
   async deletePdfPages(filePath, pageNumbers, savePath = "") {
     if (!filePath || !pageNumbers || pageNumbers.length === 0) return { success: false, error: "Invalid parameters" };
     if (!savePath) {
-      const base = this.getBaseFileName(filePath, "sayfalar");
-      savePath = await API.selectSaveFile(`${base}_silindi.pdf`, "pdf");
+      const base = this.getBaseFileName(filePath, "pages");
+      savePath = await API.selectSaveFile(`${base}_deleted.pdf`, "pdf");
       if (!savePath) return { success: false, error: "Save path not selected" };
     }
     this.showLoading(I18N.t("processing", "Processing..."));
@@ -745,8 +745,8 @@ const App = {
 
     this.state._operationInProgress = true;
     try {
-      const base = this.getBaseFileName(this.state.img2pdfFiles[0], "gorseller");
-      const savePath = await API.selectSaveFile(`${base}_pdf.pdf`, "pdf");
+      const base = this.getBaseFileName(this.state.img2pdfFiles[0], "images");
+      const savePath = await API.selectSaveFile(`${base}_converted.pdf`, "pdf");
       if (!savePath) return;
 
       this.showLoading(I18N.t("processing", "Processing..."));
@@ -786,8 +786,8 @@ const App = {
 
     this.state._operationInProgress = true;
     try {
-      const base = this.getBaseFileName(this.state.tableFile, "tablo");
-      const savePath = await API.selectSaveFile(`${base}_tablolar.xlsx`, "excel");
+      const base = this.getBaseFileName(this.state.tableFile, "table");
+      const savePath = await API.selectSaveFile(`${base}_tables.xlsx`, "excel");
       if (!savePath) return;
 
       const pages = document.getElementById('table-pages').value;
@@ -855,8 +855,8 @@ const App = {
 
     this.state._operationInProgress = true;
     try {
-      const base = this.getBaseFileName(this.state.summaryFile, "ozet");
-      const savePath = await API.selectSaveFile(`${base}_ozet.txt`, "txt");
+      const base = this.getBaseFileName(this.state.summaryFile, "summary");
+      const savePath = await API.selectSaveFile(`${base}_summary.txt`, "txt");
       if (!savePath) return;
 
       this.showLoading(I18N.t("processing", "Processing..."));
@@ -896,8 +896,8 @@ const App = {
 
     this.state._operationInProgress = true;
     try {
-      const base = this.getBaseFileName(this.state.compressFile, "sikistirilmis");
-      const savePath = await API.selectSaveFile(`${base}_sikistirildi.pdf`, "pdf");
+      const base = this.getBaseFileName(this.state.compressFile, "compressed");
+      const savePath = await API.selectSaveFile(`${base}_compressed.pdf`, "pdf");
       if (!savePath) return;
 
       const quality = document.getElementById('compress-quality').value;
@@ -957,7 +957,7 @@ const App = {
     try {
       const type = document.getElementById('wm-type').value;
 
-      const base = this.getBaseFileName(this.state.watermarkFile, "filigranli");
+      const base = this.getBaseFileName(this.state.watermarkFile, "watermarked");
       let res;
       if (type === 'image') {
         const imagePath = document.getElementById('wm-image-path').value || this.state.watermarkImagePath;
@@ -965,7 +965,7 @@ const App = {
           this.toast(I18N.t("wm_image_empty", "Lütfen bir filigran görseli seçin."), "warning");
           return;
         }
-        const savePath = await API.selectSaveFile(`${base}_filigranli.pdf`, "pdf");
+        const savePath = await API.selectSaveFile(`${base}_watermarked.pdf`, "pdf");
         if (!savePath) return;
 
         const opacityInput = parseFloat(document.getElementById('wm-opacity').value);
@@ -981,7 +981,7 @@ const App = {
           this.toast(I18N.t("wm_text_empty", "Lütfen filigran metni girin."), "warning");
           return;
         }
-        const savePath = await API.selectSaveFile(`${base}_filigranli.pdf`, "pdf");
+        const savePath = await API.selectSaveFile(`${base}_watermarked.pdf`, "pdf");
         if (!savePath) return;
 
         const opacityInput = parseFloat(document.getElementById('wm-opacity').value);
@@ -1086,8 +1086,8 @@ const App = {
 
     this.state._operationInProgress = true;
     try {
-      const base = this.getBaseFileName(this.state.metadataFile, "meta");
-      const savePath = await API.selectSaveFile(`${base}_meta.pdf`, "pdf");
+      const base = this.getBaseFileName(this.state.metadataFile, "metadata");
+      const savePath = await API.selectSaveFile(`${base}_metadata.pdf`, "pdf");
       if (!savePath) return;
 
       const newMeta = {
@@ -1118,8 +1118,8 @@ const App = {
 
     this.state._operationInProgress = true;
     try {
-      const base = this.getBaseFileName(this.state.metadataFile, "meta");
-      const savePath = await API.selectSaveFile(`${base}_meta_temizlendi.pdf`, "pdf");
+      const base = this.getBaseFileName(this.state.metadataFile, "metadata");
+      const savePath = await API.selectSaveFile(`${base}_metadata_cleared.pdf`, "pdf");
       if (!savePath) return;
 
       this.showLoading(I18N.t("processing", "Processing..."));
@@ -1142,7 +1142,7 @@ const App = {
   },
 
   // ── UI Utilities ──
-  getBaseFileName(filePath, fallback = "belge") {
+  getBaseFileName(filePath, fallback = "document") {
     if (!filePath) return fallback;
     const pathStr = (typeof filePath === 'object' && filePath.path) ? filePath.path : String(filePath);
     const name = pathStr.split(/[/\\]/).pop();
