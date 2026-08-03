@@ -41,6 +41,8 @@ dummy*.pdf
 *_part*.pdf
 *_group*.pdf
 *_out.pdf
+image_based_pdf.pdf
+test*.pdf
 
 # Test images (keep test scripts, exclude generated/test media)
 test_image_for_pdf.png
