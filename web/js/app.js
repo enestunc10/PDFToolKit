@@ -311,6 +311,7 @@ const App = {
         this.state.mergeFiles.push(cleanPath);
       }
     });
+    this.naturalSortFiles(this.state.mergeFiles);
     this.renderMergeList();
   },
 
@@ -757,6 +758,7 @@ const App = {
         this.state.img2pdfFiles.push(p);
       }
     });
+    this.naturalSortFiles(this.state.img2pdfFiles);
     this.renderImg2PdfList();
   },
 
@@ -1258,6 +1260,16 @@ const App = {
   },
 
   // ── UI Utilities ──
+  naturalSortFiles(paths) {
+    if (!Array.isArray(paths) || paths.length < 2) return paths;
+    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    return paths.sort((a, b) => {
+      const nameA = String(a).split(/[/\\]/).pop() || String(a);
+      const nameB = String(b).split(/[/\\]/).pop() || String(b);
+      return collator.compare(nameA, nameB);
+    });
+  },
+
   getBaseFileName(filePath, fallback = "document") {
     if (!filePath) return fallback;
     const pathStr = (typeof filePath === 'object' && filePath.path) ? filePath.path : String(filePath);
