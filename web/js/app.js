@@ -1263,7 +1263,8 @@ const App = {
     const pathStr = (typeof filePath === 'object' && filePath.path) ? filePath.path : String(filePath);
     const name = pathStr.split(/[/\\]/).pop();
     if (!name) return fallback;
-    const base = name.replace(/\.[^/.]+$/, "");
+    let base = name.replace(/\.[^/.]+$/, "");
+    base = base.replace(/^[a-f0-9]{8}_/, "");
     return base.trim() || fallback;
   },
 

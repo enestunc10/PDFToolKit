@@ -217,24 +217,29 @@ class BridgeAPI:
                 drop_dir = os.path.join(tempfile.gettempdir(), "pdftoolkit_drops")
                 os.makedirs(drop_dir, exist_ok=True)
 
-                # Clean up dropped files older than 24 hours, but never delete a
+                # Clean up dropped files/folders older than 24 hours, but never delete a
                 # file that was already handed to the frontend (it may still be
                 # referenced in a merge/editor list) until it is > 7 days old.
                 now = time.time()
                 try:
-                    for old_file in os.listdir(drop_dir):
-                        old_path = os.path.join(drop_dir, old_file)
+                    for old_item in os.listdir(drop_dir):
+                        old_path = os.path.join(drop_dir, old_item)
                         try:
                             stat = os.stat(old_path)
                         except (OSError, FileNotFoundError):
                             continue
                         if stat.st_mtime >= now - 86400:
                             continue
-                        if old_file in self._active_drops:
+                        if old_path in self._active_drops or old_item in self._active_drops:
                             if stat.st_mtime >= now - 7 * 86400:
                                 continue
-                            self._active_drops.discard(old_file)
-                        os.remove(old_path)
+                            self._active_drops.discard(old_path)
+                            self._active_drops.discard(old_item)
+                        if os.path.isdir(old_path):
+                            import shutil
+                            shutil.rmtree(old_path, ignore_errors=True)
+                        else:
+                            os.remove(old_path)
                 except OSError:
                     pass
 
@@ -275,15 +280,17 @@ class BridgeAPI:
                 elif not is_image_content(file_bytes):
                     return {"success": False, "error": "Dropped file içeriği geçersiz: bu bir görsel dosyası değil."}
 
-                unique_name = f"{uuid.uuid4().hex[:8]}_{clean_name}"
-                target_path = os.path.join(drop_dir, unique_name)
+                sub_dir = os.path.join(drop_dir, uuid.uuid4().hex[:8])
+                os.makedirs(sub_dir, exist_ok=True)
+                target_path = os.path.join(sub_dir, clean_name)
 
                 with open(target_path, "wb") as f:
                     f.write(file_bytes)
 
-                self._active_drops.add(unique_name)
+                norm_target = normalize_path(target_path)
+                self._active_drops.add(norm_target)
 
-                return {"success": True, "file_path": normalize_path(target_path)}
+                return {"success": True, "file_path": norm_target}
             except Exception as e:
                 logger.error(f"Error saving dropped file: {e}")
                 return {"success": False, "error": _friendly_pdf_error(e, str(e))}
