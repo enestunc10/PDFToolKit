@@ -9,9 +9,13 @@ import os
 import pandas as pd
 import pdfplumber
 
+from pypdf import PdfReader
+
 from src.core.safety import (
     MAX_PDF_PAGES,
+    normalize_path,
     parse_page_ranges,
+    raise_if_encrypted,
     sanitize_spreadsheet_table,
     validate_page_count,
     validate_pdf_input,
@@ -79,26 +83,89 @@ def _remove_empty_rows(table):
     ]
 
 
+def _is_likely_header(first_row, data_rows):
+    """Heuristic to determine if the first row is likely a header row."""
+    if not data_rows:
+        return False
+
+    # Check if any cell in the first row is non-empty
+    non_empty_cells = [cell for cell in first_row if cell is not None and str(cell).strip()]
+    if not non_empty_cells:
+        return False
+
+    # If every non-empty cell in the first row parses as a number, it's likely data
+    numeric_count = 0
+    for cell in non_empty_cells:
+        try:
+            float(str(cell).replace(',', '.').replace(' ', ''))
+            numeric_count += 1
+        except (ValueError, TypeError):
+            pass
+    if numeric_count == len(non_empty_cells):
+        return False
+
+    # Compare numeric ratio of first row vs. data rows
+    if len(data_rows) >= 2:
+        def row_numeric_ratio(row):
+            cells = [cell for cell in row if cell is not None and str(cell).strip()]
+            if not cells:
+                return 0
+            num = 0
+            for cell in cells:
+                try:
+                    float(str(cell).replace(',', '.').replace(' ', ''))
+                    num += 1
+                except (ValueError, TypeError):
+                    pass
+            return num / len(cells)
+
+        first_ratio = row_numeric_ratio(first_row)
+        data_ratios = [row_numeric_ratio(r) for r in data_rows[:5]]
+        avg_data_ratio = sum(data_ratios) / len(data_ratios) if data_ratios else 0
+
+        # If first row has similar numeric ratio to data rows, it's likely data not header
+        if abs(first_ratio - avg_data_ratio) < 0.2 and first_ratio > 0.3:
+            return False
+
+    return True
+
+
 def _table_to_dataframe(table):
     df = pd.DataFrame(table)
 
     if len(df) > 1:
         first_row = df.iloc[0]
-        if all(isinstance(item, str) or item is None for item in first_row):
-            df.columns = df.iloc[0]
+        data_rows = [df.iloc[i].tolist() for i in range(1, min(len(df), 6))]
+        if (all(isinstance(item, str) or item is None for item in first_row)
+                and _is_likely_header(first_row.tolist(), data_rows)):
+            cols = []
+            seen = {}
+            for i, item in enumerate(first_row):
+                col_name = str(item).strip() if item is not None else ""
+                if not col_name:
+                    col_name = f"Column_{i+1}"
+                
+                # Handle duplicate column names
+                if col_name in seen:
+                    seen[col_name] += 1
+                    col_name = f"{col_name}_{seen[col_name]}"
+                else:
+                    seen[col_name] = 1
+                cols.append(col_name)
+            df.columns = cols
             df = df[1:]
 
     return df
 
 
-def extract_tables(input_path, pages, output_dir):
+def extract_tables(input_path, pages, output_destination):
     """
     Extract tables from a PDF and save them as an Excel workbook.
 
     Args:
         input_path (str): Path to source PDF.
         pages (str): Page numbers, e.g. "1,2-4" or "all".
-        output_dir (str): Directory to save Excel files.
+        output_destination (str): File path (.xlsx) or directory to save Excel files.
 
     Returns:
         int: Number of tables extracted.
@@ -106,8 +173,26 @@ def extract_tables(input_path, pages, output_dir):
     try:
         validate_pdf_input(input_path)
 
-        base_name = os.path.splitext(os.path.basename(input_path))[0]
-        output_file = os.path.join(output_dir, f"{base_name}_tables.xlsx")
+        if not output_destination or not isinstance(output_destination, str):
+            raise ValueError("Geçersiz veya boş çıktı hedefi belirtildi.")
+
+        # Reject encrypted PDFs up front with a friendly message; pdfplumber
+        # surfaces a raw pypdf "File has not been decrypted" error otherwise.
+        with open(input_path, 'rb') as f:
+            raise_if_encrypted(PdfReader(f), label="PDF")
+
+        clean_dest = normalize_path(output_destination)
+
+        if clean_dest.lower().endswith(".xlsx"):
+            output_file = clean_dest
+            parent_dir = os.path.dirname(output_file)
+            if parent_dir:
+                os.makedirs(parent_dir, exist_ok=True)
+        else:
+            base_name = os.path.splitext(os.path.basename(input_path))[0]
+            output_file = os.path.join(clean_dest, f"{base_name}_tables.xlsx")
+            os.makedirs(clean_dest, exist_ok=True)
+
         table_info = []
 
         with pdfplumber.open(input_path) as pdf:

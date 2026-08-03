@@ -19,8 +19,15 @@ const I18N = {
 
   async setLanguage(lang) {
     if (this.currentLang === lang) return;
+    const prevLang = this.currentLang;
     this.currentLang = lang;
-    this.dict = await API.getTranslations(lang) || {};
+    try {
+      this.dict = await API.getTranslations(lang) || {};
+    } catch (e) {
+      console.warn("Could not fetch translations for language:", lang, e);
+      this.currentLang = prevLang;
+      return;
+    }
     this.applyTranslations();
     
     // Update active lang button UI

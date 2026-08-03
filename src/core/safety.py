@@ -3,6 +3,7 @@ Shared safety limits and sanitizers for user-supplied files.
 """
 
 import os
+import re
 import urllib.parse
 
 MAX_PDF_FILE_SIZE = 250 * 1024 * 1024
@@ -11,11 +12,43 @@ MAX_PDF_PAGES = 1000
 MAX_PREVIEW_PAGES = 500
 MAX_IMAGE_COUNT = 500
 MAX_IMAGE_PIXELS = 80_000_000
+MAX_TOTAL_IMAGE_PIXELS = 500_000_000
 MAX_SUMMARY_TEXT_CHARS = 500_000
 
 PDF_EXTENSIONS = {".pdf"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"}
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20")
+
+# Leading characters stripped before formula detection: Unicode whitespace plus
+# non-printing format characters (BOM, zero-width space/joiners, soft hyphen,
+# LRM/RLM) that spreadsheet engines ignore but that would otherwise hide an
+# injection prefix from a plain lstrip().
+_LEADING_IGNORE_CHARS = re.compile(r"^[\s\ufeff\u200b\u200c\u200d\u00ad\u200e\u200f]+")
+
+# Thousands-grouping separator: a "." or "," preceded by a digit and followed by
+# exactly three digits, e.g. the comma in "1,234.56" or the dot in "1.234,56".
+_GROUPING_SEP = re.compile(r'(?<=[0-9])[.,](?=[0-9]{3}\b)')
+
+
+def _is_numeric_literal(value):
+    """True when a +/- prefixed cell is a plain number, not a spreadsheet formula."""
+    s = value.strip()
+    if not s:
+        return False
+    if not any(ch.isdigit() for ch in s):
+        return False
+    if any(ch not in "0123456789.,%eE+-" for ch in s):
+        return False
+    s = s.replace('%', '').replace(' ', '')
+    prev = None
+    while prev != s:
+        prev = s
+        s = _GROUPING_SEP.sub('', s)
+    try:
+        float(s.replace(',', '.'))
+        return True
+    except ValueError:
+        return False
 
 
 def normalize_path(path):
@@ -25,12 +58,24 @@ def normalize_path(path):
     if not path:
         return ""
     path_str = str(path).strip().strip('"').strip("'")
-    if path_str.startswith("file:///"):
-        path_str = path_str[8:]
-    elif path_str.startswith("file://"):
-        path_str = path_str[7:]
-    
-    path_str = urllib.parse.unquote(path_str)
+    if path_str.startswith("file://"):
+        parsed = urllib.parse.urlparse(path_str)
+        raw_path = urllib.parse.unquote(parsed.path)
+        if parsed.netloc and parsed.netloc.lower() != "localhost":
+            # UNC path (e.g. file://server/share/file.pdf)
+            path_str = f"\\\\{parsed.netloc}{raw_path}"
+        else:
+            # Local Windows path (e.g. file:///C:/path -> raw_path='/C:/path')
+            if len(raw_path) > 2 and raw_path[0] == "/" and raw_path[2] == ":":
+                path_str = raw_path[1:]
+            else:
+                path_str = raw_path
+    else:
+        # Native filesystem paths (from dialogs, drops, etc.) are already literal.
+        # Do NOT urllib.parse.unquote them: decoding %XX here would silently corrupt
+        # any real path containing a percent sign (e.g. "rapor%20final.pdf").
+        pass
+
     return os.path.normpath(path_str)
 
 
@@ -72,6 +117,23 @@ def validate_pdf_input(path):
     return validate_file_path(path, PDF_EXTENSIONS, MAX_PDF_FILE_SIZE, "PDF file")
 
 
+ENCRYPTED_PDF_MESSAGE = (
+    "Şifreli (parola korumalı) PDF dosyaları desteklenmiyor. "
+    "Lütfen şifresi olmayan bir PDF dosyası kullanın."
+)
+
+
+def raise_if_encrypted(reader, label="PDF"):
+    """
+    Raise a friendly ValueError when a pypdf PdfReader points to an
+    encrypted (password-protected) PDF. Accessing reader.pages on such a file
+    would otherwise raise a raw pypdf FileNotDecryptedError that leaks an
+    English error to the UI.
+    """
+    if getattr(reader, "is_encrypted", False):
+        raise ValueError(ENCRYPTED_PDF_MESSAGE)
+
+
 def validate_image_input(path):
     return validate_file_path(path, IMAGE_EXTENSIONS, MAX_IMAGE_FILE_SIZE, "Image file")
 
@@ -94,7 +156,8 @@ def parse_page_ranges(range_str, total_pages, max_selected=MAX_PDF_PAGES):
             raise ValueError(f"Too many pages selected. Maximum allowed is {max_selected}.")
         return list(range(total_pages))
 
-    pages = set()
+    pages = []
+    seen = set()
     for part in spec.replace(" ", "").split(","):
         if not part:
             continue
@@ -102,33 +165,40 @@ def parse_page_ranges(range_str, total_pages, max_selected=MAX_PDF_PAGES):
         if "-" in part:
             start_text, end_text = part.split("-", 1)
             if not start_text.isdigit() or not end_text.isdigit():
-                continue
+                raise ValueError(f"Geçersiz sayfa aralığı: '{part}'")
             start = int(start_text)
             end = int(end_text)
             if start > end:
-                continue
+                raise ValueError(f"Geçersiz sayfa aralığı (başlangıç bitişten büyük): '{part}'")
+            if start < 1 or end > total_pages:
+                raise ValueError(f"Sayfa aralığı belge sayfa sayısını aşıyor ({total_pages}): '{part}'")
         elif part.isdigit():
             start = end = int(part)
+            if start < 1 or start > total_pages:
+                raise ValueError(f"Sayfa numarası belge dışında ({total_pages} sayfa): '{part}'")
         else:
-            continue
+            raise ValueError(f"Geçersiz sayfa ifadesi: '{part}'")
 
-        start = max(1, start)
-        end = min(total_pages, end)
-        if start > end:
-            continue
-
-        selected_count = end - start + 1
-        if len(pages) + selected_count > max_selected:
+        selected = range(start - 1, end)
+        if len(seen | set(selected)) > max_selected:
             raise ValueError(f"Too many pages selected. Maximum allowed is {max_selected}.")
-        pages.update(range(start - 1, end))
+        # Preserve the user-requested order; dedupe overlapping ranges.
+        for p in selected:
+            if p not in seen:
+                seen.add(p)
+                pages.append(p)
 
-    return sorted(pages)
+    return pages
 
 
 def sanitize_spreadsheet_cell(value):
     if isinstance(value, str):
-        stripped = value.lstrip()
+        stripped = _LEADING_IGNORE_CHARS.sub("", value)
         if stripped.startswith(FORMULA_PREFIXES):
+            # Keep signed numeric literals (e.g. -12.5, -1.234,56, +42) as numbers;
+            # only quote actual formula-looking content to block CSV/Excel injection.
+            if stripped[0] in ("-", "+") and _is_numeric_literal(stripped):
+                return value
             return "'" + value
     return value
 

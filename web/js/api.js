@@ -18,14 +18,21 @@ const API = {
 
       if (check()) return;
 
-      window.addEventListener('pywebviewready', () => check() || resolve(true));
+      const onReady = () => {
+        if (check()) resolve(true);
+      };
+      window.addEventListener('pywebviewready', onReady);
 
       let counter = 0;
       const interval = setInterval(() => {
         counter++;
-        if (check() || counter > 50) {
+        if (check()) {
           clearInterval(interval);
-          resolve(true);
+          window.removeEventListener('pywebviewready', onReady);
+        } else if (counter > 50) {
+          clearInterval(interval);
+          window.removeEventListener('pywebviewready', onReady);
+          resolve(false);
         }
       }, 100);
     });
@@ -80,6 +87,18 @@ const API = {
     return { success: false, error: "PyWebView API not available" };
   },
 
+  async saveTextFile(filePath, content) {
+    await this.isReady();
+    try {
+      if (window.pywebview?.api?.save_text_file) {
+        return await window.pywebview.api.save_text_file(filePath, content);
+      }
+    } catch (e) {
+      console.error("saveTextFile error:", e);
+    }
+    return { success: false, error: "PyWebView API not available" };
+  },
+
   async getPdfInfo(filePath) {
     await this.isReady();
     try {
@@ -92,7 +111,7 @@ const API = {
     return { success: false, error: "API not ready" };
   },
 
-  async renderPdfThumbnails(filePath, maxPages = 150, scale = 0.5) {
+  async renderPdfThumbnails(filePath, maxPages = 500, scale = 0.5) {
     await this.isReady();
     try {
       if (window.pywebview?.api?.render_pdf_thumbnails) {
@@ -224,11 +243,13 @@ const API = {
     return { success: false, error: "API not ready" };
   },
 
-  async imagesToPdf(imagePaths, outputPath, fitToPage = true) {
-    await this.isReady();
+  async imagesToPdf(imagePaths, outputPath, pageSize = 'A4') {
+    const ready = await this.isReady();
+    if (!ready) return { success: false, error: "API not ready" };
     try {
       if (window.pywebview?.api?.images_to_pdf) {
-        return await window.pywebview.api.images_to_pdf(imagePaths, outputPath, fitToPage);
+        const sizeArg = typeof pageSize === 'boolean' ? (pageSize ? 'A4' : 'Fit to Image') : pageSize;
+        return await window.pywebview.api.images_to_pdf(imagePaths, outputPath, sizeArg);
       }
     } catch (e) {
       console.error("imagesToPdf error:", e);

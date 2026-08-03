@@ -13,6 +13,7 @@ import os
 import io
 import math
 import logging
+import threading
 from src.core.safety import (
     validate_pdf_input,
     validate_image_input,
@@ -22,27 +23,61 @@ from src.core.safety import (
 logger = logging.getLogger(__name__)
 
 
+_cached_font_name = None
+_font_lock = threading.Lock()
+
 def register_fonts():
-    """Register system fonts for use in watermarks."""
-    font_registered = False
-    
-    # Try to register the bundled font
-    font_paths = [
-        ("BundledFont","fonts/bundled.ttf"),
-        ("BundledFont","fonts/bundled.ttf"),
-        ("DejaVuSans", "fonts/bundled.ttf"),
-    ]
-    
-    for font_name, font_path in font_paths:
-        if os.path.exists(font_path):
+    """Register system fonts for use in watermarks (cached after first call)."""
+    global _cached_font_name
+    if _cached_font_name is not None:
+        return _cached_font_name
+
+    with _font_lock:
+        if _cached_font_name is not None:
+            return _cached_font_name
+
+        font_registered = False
+        
+        # Try to register the bundled font
+        font_paths = [
+            ("BundledFont","fonts/bundled.ttf"),
+            ("BundledFont","fonts/bundled.ttf"),
+            ("DejaVuSans", "fonts/bundled.ttf"),
+        ]
+        
+        for font_name, font_path in font_paths:
+            if os.path.exists(font_path):
+                try:
+                    pdfmetrics.registerFont(TTFont(font_name, font_path))
+                    font_registered = font_name
+                    break
+                except Exception as e:
+                    logger.debug(f"Font registration skipped ({font_name}): {e}")
+        
+        _cached_font_name = font_registered or "DejaVuSans"
+        return _cached_font_name
+
+
+def _sanitize_text_for_standard_font(text):
+    turkish_map = {
+        'ş': 's', 'Ş': 'S',
+        'ğ': 'g', 'Ğ': 'G',
+        'ı': 'i', 'İ': 'I',
+        'ç': 'c', 'Ç': 'C',
+        'ö': 'o', 'Ö': 'O',
+        'ü': 'u', 'Ü': 'U'
+    }
+    res = []
+    for char in text:
+        if char in turkish_map:
+            res.append(turkish_map[char])
+        else:
             try:
-                pdfmetrics.registerFont(TTFont(font_name, font_path))
-                font_registered = font_name
-                break
-            except Exception as e:
-                logger.debug(f"Font registration skipped ({font_name}): {e}")
-    
-    return font_registered or "DejaVuSans"
+                char.encode('latin-1')
+                res.append(char)
+            except UnicodeEncodeError:
+                res.append('?')
+    return "".join(res)
 
 
 def create_watermark_pdf(width, height, text=None, image_path=None,
@@ -65,6 +100,20 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
     Returns:
         bytes: PDF content as bytes
     """
+    has_text = text and str(text).strip()
+    has_image = image_path and os.path.exists(str(image_path))
+    if not has_text and not has_image:
+        raise ValueError("Filigran için metin veya görsel belirtilmelidir.")
+
+    # Clamp opacity to a valid ReportLab alpha range (0..1). Otherwise values
+    # outside the range make ReportLab raise "setFillAlpha invalid value" and
+    # the whole watermark operation fails.
+    try:
+        opacity = float(opacity)
+    except (TypeError, ValueError):
+        opacity = 0.3
+    opacity = max(0.0, min(1.0, opacity))
+
     buffer = io.BytesIO()
     c = canvas.Canvas(buffer, pagesize=(width, height))
     
@@ -79,8 +128,10 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
     else:
         r, g, b = 0.5, 0.5, 0.5
     
-    if text and text.strip():
+    if has_text:
         font_name = register_fonts()
+        if font_name == "BundledFont":
+            text = _sanitize_text_for_standard_font(text)
         c.setFont(font_name, font_size)
         c.setFillColor(Color(r, g, b, alpha=opacity))
         
@@ -109,11 +160,14 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
             c.drawCentredString(0, 0, text)
             c.restoreState()
             
-    elif image_path and os.path.exists(image_path):
+    if has_image:
         validate_image_input(image_path)
         from PIL import Image as _PILImage
-        with _PILImage.open(image_path) as _probe:
-            w_px, h_px = _probe.size
+        try:
+            with _PILImage.open(image_path) as _probe:
+                w_px, h_px = _probe.size
+        except Exception as e:
+            raise RuntimeError(f"Görsel filigranı okunamadı: {e}")
         if w_px <= 0 or h_px <= 0:
             raise ValueError(f"Geçersiz resim boyutu ({w_px}x{h_px}).")
         if w_px * h_px > MAX_IMAGE_PIXELS:

@@ -8,6 +8,7 @@ import os
 import io
 import copy
 import math
+import uuid
 import logging
 from typing import List, Dict, Any, Optional, Union
 from pypdf import PdfReader, PdfWriter, Transformation
@@ -22,6 +23,14 @@ from src.core.safety import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _stage_split_part(writer, out_path):
+    """Write a split part to a unique temporary sibling, returning the temp path."""
+    temp_path = f"{out_path}.{uuid.uuid4().hex}.part"
+    with open(temp_path, 'wb') as out_f:
+        writer.write(out_f)
+    return temp_path
 
 
 def _validate_page_indices(page_indices, total_pages, label):
@@ -354,121 +363,128 @@ class PDFDocumentEngine:
             metadata_policy = MetadataPolicy(MetadataPolicy.PRESERVE)
 
         output_files = []
+        staged_parts = []
 
-        with open(clean_input, 'rb') as f:
-            reader = PdfReader(f)
-            raise_if_encrypted(reader, label="PDF")
-            total_pages = len(reader.pages)
-            validate_page_count(total_pages, MAX_PDF_PAGES)
+        try:
+            with open(clean_input, 'rb') as f:
+                reader = PdfReader(f)
+                raise_if_encrypted(reader, label="PDF")
+                total_pages = len(reader.pages)
+                validate_page_count(total_pages, MAX_PDF_PAGES)
 
-            if mode == "range":
-                pages = parse_page_ranges(range_expression, total_pages)
-                if not pages:
-                    raise ValueError("Geçersiz veya boş sayfa aralığı girdiniz.")
-
-                writer = PdfWriter()
-                for p in pages:
-                    writer.add_page(reader.pages[p])
-
-                metadata_policy.apply(reader, writer)
-                out_path = os.path.join(clean_dir, f"{base_name}_split.pdf")
-                if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
-                    raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
-
-                with open(out_path, 'wb') as out_f:
-                    writer.write(out_f)
-                output_files.append(out_path)
-
-            elif mode == "all":
-                for i in range(total_pages):
-                    writer = PdfWriter()
-                    writer.add_page(reader.pages[i])
-                    metadata_policy.apply(reader, writer)
-
-                    out_path = os.path.join(clean_dir, f"{base_name}_page_{i+1}.pdf")
-                    if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
-                        raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
-
-                    with open(out_path, 'wb') as out_f:
-                        writer.write(out_f)
-                    output_files.append(out_path)
-
-            elif mode == "chunk":
-                try:
-                    chunk_size = max(1, int(str(range_expression or "").strip()))
-                except (ValueError, TypeError, AttributeError):
-                    chunk_size = 5
-
-                part_num = 1
-                for start_idx in range(0, total_pages, chunk_size):
-                    end_idx = min(start_idx + chunk_size, total_pages)
-                    writer = PdfWriter()
-                    for p in range(start_idx, end_idx):
-                        writer.add_page(reader.pages[p])
-
-                    metadata_policy.apply(reader, writer)
-                    out_path = os.path.join(clean_dir, f"{base_name}_parca_{part_num}_sayfa_{start_idx+1}-{end_idx}.pdf")
-                    if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
-                        raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
-
-                    with open(out_path, 'wb') as out_f:
-                        writer.write(out_f)
-                    output_files.append(out_path)
-                    part_num += 1
-
-            elif mode == "multi_range":
-                range_groups = [r.strip() for r in str(range_expression or "").split(';') if r.strip()]
-                if not range_groups:
-                    raise ValueError("Geçersiz veya boş çoklu aralık girdiniz. Örn: '1-3; 5-8; 10-12'")
-
-                page_groups = []
-                for grp_idx, grp_str in enumerate(range_groups, start=1):
-                    pages = parse_page_ranges(grp_str, total_pages)
+                if mode == "range":
+                    pages = parse_page_ranges(range_expression, total_pages)
                     if not pages:
-                        raise ValueError(f"Invalid page range in group {grp_idx}: {grp_str}.")
-                    page_groups.append((grp_idx, pages))
+                        raise ValueError("Geçersiz veya boş sayfa aralığı girdiniz.")
 
-                for grp_idx, pages in page_groups:
                     writer = PdfWriter()
                     for p in pages:
                         writer.add_page(reader.pages[p])
 
                     metadata_policy.apply(reader, writer)
-                    out_path = os.path.join(clean_dir, f"{base_name}_grup_{grp_idx}.pdf")
+                    out_path = os.path.join(clean_dir, f"{base_name}_split.pdf")
                     if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
                         raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
 
-                    with open(out_path, 'wb') as out_f:
-                        writer.write(out_f)
+                    staged_parts.append((_stage_split_part(writer, out_path), out_path))
                     output_files.append(out_path)
 
-            elif mode == "equal_parts":
+                elif mode == "all":
+                    for i in range(total_pages):
+                        writer = PdfWriter()
+                        writer.add_page(reader.pages[i])
+                        metadata_policy.apply(reader, writer)
+
+                        out_path = os.path.join(clean_dir, f"{base_name}_page_{i+1}.pdf")
+                        if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
+                            raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
+
+                        staged_parts.append((_stage_split_part(writer, out_path), out_path))
+                        output_files.append(out_path)
+
+                elif mode == "chunk":
+                    try:
+                        chunk_size = max(1, int(str(range_expression or "").strip()))
+                    except (ValueError, TypeError, AttributeError):
+                        chunk_size = 5
+
+                    part_num = 1
+                    for start_idx in range(0, total_pages, chunk_size):
+                        end_idx = min(start_idx + chunk_size, total_pages)
+                        writer = PdfWriter()
+                        for p in range(start_idx, end_idx):
+                            writer.add_page(reader.pages[p])
+
+                        metadata_policy.apply(reader, writer)
+                        out_path = os.path.join(clean_dir, f"{base_name}_parca_{part_num}_sayfa_{start_idx+1}-{end_idx}.pdf")
+                        if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
+                            raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
+
+                        staged_parts.append((_stage_split_part(writer, out_path), out_path))
+                        output_files.append(out_path)
+                        part_num += 1
+
+                elif mode == "multi_range":
+                    range_groups = [r.strip() for r in str(range_expression or "").split(';') if r.strip()]
+                    if not range_groups:
+                        raise ValueError("Geçersiz veya boş çoklu aralık girdiniz. Örn: '1-3; 5-8; 10-12'")
+
+                    page_groups = []
+                    for grp_idx, grp_str in enumerate(range_groups, start=1):
+                        pages = parse_page_ranges(grp_str, total_pages)
+                        if not pages:
+                            raise ValueError(f"Invalid page range in group {grp_idx}: {grp_str}.")
+                        page_groups.append((grp_idx, pages))
+
+                    for grp_idx, pages in page_groups:
+                        writer = PdfWriter()
+                        for p in pages:
+                            writer.add_page(reader.pages[p])
+
+                        metadata_policy.apply(reader, writer)
+                        out_path = os.path.join(clean_dir, f"{base_name}_grup_{grp_idx}.pdf")
+                        if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
+                            raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
+
+                        staged_parts.append((_stage_split_part(writer, out_path), out_path))
+                        output_files.append(out_path)
+
+                elif mode == "equal_parts":
+                    try:
+                        num_parts = max(1, min(total_pages, int(str(range_expression or "").strip())))
+                    except (ValueError, TypeError, AttributeError):
+                        num_parts = 2
+
+                    # Distribute pages as evenly as possible across exactly
+                    # num_parts files: every part gets base_size pages and the
+                    # first `extra_parts` parts get one extra page. The previous
+                    # ceil()-based sizing silently produced fewer files than the
+                    # requested count (e.g. 5 pages into 4 parts made only 3 files).
+                    base_size, extra_parts = divmod(total_pages, num_parts)
+                    start_idx = 0
+                    for part_num in range(1, num_parts + 1):
+                        end_idx = start_idx + base_size + (1 if part_num <= extra_parts else 0)
+                        writer = PdfWriter()
+                        for p in range(start_idx, end_idx):
+                            writer.add_page(reader.pages[p])
+
+                        metadata_policy.apply(reader, writer)
+                        out_path = os.path.join(clean_dir, f"{base_name}_esit_parca_{part_num}.pdf")
+                        if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
+                            raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
+
+                        staged_parts.append((_stage_split_part(writer, out_path), out_path))
+                        output_files.append(out_path)
+                        start_idx = end_idx
+        except Exception:
+            for temp_path, _ in staged_parts:
                 try:
-                    num_parts = max(1, min(total_pages, int(str(range_expression or "").strip())))
-                except (ValueError, TypeError, AttributeError):
-                    num_parts = 2
+                    os.remove(temp_path)
+                except OSError:
+                    pass
+            raise
 
-                # Distribute pages as evenly as possible across exactly
-                # num_parts files: every part gets base_size pages and the
-                # first `extra_parts` parts get one extra page. The previous
-                # ceil()-based sizing silently produced fewer files than the
-                # requested count (e.g. 5 pages into 4 parts made only 3 files).
-                base_size, extra_parts = divmod(total_pages, num_parts)
-                start_idx = 0
-                for part_num in range(1, num_parts + 1):
-                    end_idx = start_idx + base_size + (1 if part_num <= extra_parts else 0)
-                    writer = PdfWriter()
-                    for p in range(start_idx, end_idx):
-                        writer.add_page(reader.pages[p])
-
-                    metadata_policy.apply(reader, writer)
-                    out_path = os.path.join(clean_dir, f"{base_name}_esit_parca_{part_num}.pdf")
-                    if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
-                        raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
-
-                    output_files.append(out_path)
-                    with open(out_path, 'wb') as out_f:
-                        writer.write(out_f)
-                    start_idx = end_idx
+        for temp_path, final_path in staged_parts:
+            os.replace(temp_path, final_path)
 
         return output_files

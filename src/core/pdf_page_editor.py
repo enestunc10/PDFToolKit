@@ -6,6 +6,7 @@ Delegates page operations to PDFDocumentEngine deep module.
 import logging
 from pypdf import PdfReader
 from src.core.document_engine import PDFDocumentEngine, MetadataPolicy
+from src.core.safety import raise_if_encrypted
 
 logger = logging.getLogger(__name__)
 
@@ -14,9 +15,10 @@ def get_page_count(pdf_path):
     try:
         with open(pdf_path, 'rb') as f:
             reader = PdfReader(f)
+            raise_if_encrypted(reader, label="PDF")
             return len(reader.pages)
     except Exception as e:
-        raise Exception(f"Sayfa sayısı okuma hatası: {str(e)}")
+        raise RuntimeError(f"Sayfa sayısı okuma hatası: {str(e)}") from e
 
 
 def get_page_info(pdf_path, page_num):

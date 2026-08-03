@@ -5,6 +5,7 @@ from src.core.safety import (
     validate_image_input,
     MAX_IMAGE_COUNT,
     MAX_IMAGE_PIXELS,
+    MAX_TOTAL_IMAGE_PIXELS,
 )
 
 logger = logging.getLogger(__name__)
@@ -42,8 +43,8 @@ def _fit_image_to_page(img, page_width, page_height, margin=40):
     if scale > 1.0:
         scale = 1.0
     
-    new_w = int(img_w * scale)
-    new_h = int(img_h * scale)
+    new_w = max(1, int(img_w * scale))
+    new_h = max(1, int(img_h * scale))
     
     # Resize image
     resized = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
@@ -72,7 +73,7 @@ def convert_images_to_pdf(file_list, page_size, output_path):
     """
     try:
         if not file_list:
-            return False
+            raise ValueError("Dönüştürülecek resim dosyası seçilmedi.")
 
         if len(file_list) > MAX_IMAGE_COUNT:
             raise ValueError(
@@ -81,6 +82,7 @@ def convert_images_to_pdf(file_list, page_size, output_path):
             )
 
         images = []
+        total_pixels = 0
         for file in file_list:
             validate_image_input(file)
             with Image.open(file) as img:
@@ -94,10 +96,12 @@ def convert_images_to_pdf(file_list, page_size, output_path):
                     )
                 
                 # Copy or convert image before leaving the block
-                if img.mode == 'RGBA':
-                    # Flatten alpha onto white background
-                    background = Image.new('RGB', img.size, (255, 255, 255))
-                    background.paste(img, mask=img.split()[3])
+                has_alpha = img.mode in ('RGBA', 'LA') or (img.mode == 'P' and 'transparency' in img.info)
+                if has_alpha:
+                    # Convert to RGBA and flatten alpha onto white background
+                    rgba_img = img.convert('RGBA')
+                    background = Image.new('RGB', rgba_img.size, (255, 255, 255))
+                    background.paste(rgba_img, mask=rgba_img.split()[3])
                     processed_img = background
                 else:
                     processed_img = img.convert('RGB')
@@ -106,20 +110,28 @@ def convert_images_to_pdf(file_list, page_size, output_path):
                 if page_size in PAGE_SIZES:
                     page_w, page_h = PAGE_SIZES[page_size]
                     processed_img = _fit_image_to_page(processed_img, page_w, page_h)
-                else:
-                    # If the image was not processed and is still the original reference,
-                    # copy it to release the file handle.
-                    if processed_img is img:
-                        processed_img = img.copy()
+
+                # Aggregate budget: bound total retained memory across all images.
+                # A4/Letter fitting caps each page to ~0.8 MP, but "Fit to Image"
+                # keeps native resolutions, so an unbounded total could exhaust
+                # memory long before MAX_IMAGE_COUNT is reached.
+                w, h = processed_img.size
+                if total_pixels + (w * h) > MAX_TOTAL_IMAGE_PIXELS:
+                    raise ValueError(
+                        f"Seçilen görsellerin toplam boyutu çok büyük. "
+                        f"Maksimum toplam {MAX_TOTAL_IMAGE_PIXELS:,} piksele izin veriliyor."
+                    )
+                total_pixels += w * h
             
             images.append(processed_img)
 
-        if images:
-            images[0].save(
-                output_path, "PDF", resolution=100.0, save_all=True, append_images=images[1:]
-            )
-            return True
-        return False
+        if not images:
+            raise ValueError("İşlenecek geçerli resim dosyası bulunamadı.")
+
+        images[0].save(
+            output_path, "PDF", resolution=100.0, save_all=True, append_images=images[1:]
+        )
+        return True
     except Exception as e:
         logger.error(f"Img2PDF error: {e}", exc_info=True)
         raise

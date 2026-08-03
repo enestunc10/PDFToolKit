@@ -6,6 +6,7 @@ Handles reading, updating, and clearing PDF metadata information.
 from pypdf import PdfReader, PdfWriter
 from datetime import datetime
 import os
+from src.core.safety import normalize_path, raise_if_encrypted
 
 
 def format_pdf_date(date_string):
@@ -37,6 +38,26 @@ def format_pdf_date(date_string):
         return str(date_string)
 
 
+def _safe_str(val):
+    """Convert any pypdf metadata value to a plain JSON-safe string."""
+    if val is None:
+        return ''
+    try:
+        return str(val)
+    except Exception:
+        return ''
+
+
+def _set_or_remove_field(metadata, key, value):
+    """Set a metadata field from a UI value, or remove the key when empty."""
+    if value is None:
+        return
+    if not str(value).strip():
+        metadata.pop(key, None)
+    else:
+        metadata[key] = str(value)
+
+
 def get_metadata(pdf_path):
     """
     Extract metadata from a PDF file.
@@ -50,6 +71,7 @@ def get_metadata(pdf_path):
     try:
         with open(pdf_path, 'rb') as f:
             reader = PdfReader(f)
+            raise_if_encrypted(reader, label="PDF")
             metadata = reader.metadata
             
             if not metadata:
@@ -64,22 +86,18 @@ def get_metadata(pdf_path):
                     'ModDate': ''
                 }
             
-            # Extract metadata fields
+            # Extract metadata fields - _safe_str ensures JSON serializability
+            # even for pypdf-specific types (ByteStringObject, IndirectObject, etc.)
             result = {
-                'Title': metadata.get('/Title', ''),
-                'Author': metadata.get('/Author', ''),
-                'Subject': metadata.get('/Subject', ''),
-                'Keywords': metadata.get('/Keywords', ''),
-                'Creator': metadata.get('/Creator', ''),
-                'Producer': metadata.get('/Producer', ''),
-                'CreationDate': format_pdf_date(metadata.get('/CreationDate', '')),
-                'ModDate': format_pdf_date(metadata.get('/ModDate', ''))
+                'Title': _safe_str(metadata.get('/Title', '')),
+                'Author': _safe_str(metadata.get('/Author', '')),
+                'Subject': _safe_str(metadata.get('/Subject', '')),
+                'Keywords': _safe_str(metadata.get('/Keywords', '')),
+                'Creator': _safe_str(metadata.get('/Creator', '')),
+                'Producer': _safe_str(metadata.get('/Producer', '')),
+                'CreationDate': format_pdf_date(_safe_str(metadata.get('/CreationDate', ''))),
+                'ModDate': format_pdf_date(_safe_str(metadata.get('/ModDate', '')))
             }
-            
-            # Convert None to empty string
-            for key in result:
-                if result[key] is None:
-                    result[key] = ''
             
             return result
         
@@ -100,17 +118,30 @@ def update_metadata(input_path, output_path, metadata_dict):
     Returns:
         bool: True if successful
     """
+    clean_input = normalize_path(input_path)
+    clean_output = normalize_path(output_path)
+    if os.path.normpath(os.path.abspath(clean_input)).lower() == os.path.normpath(os.path.abspath(clean_output)).lower():
+        raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz. Lütfen farklı bir isim veya konum seçin.")
+
+    metadata_dict = metadata_dict or {}
+
     try:
-        with open(input_path, 'rb') as f:
+        with open(clean_input, 'rb') as f:
             reader = PdfReader(f)
+            raise_if_encrypted(reader, label="PDF")
             writer = PdfWriter()
             
             # Copy all pages
             for page in reader.pages:
                 writer.add_page(page)
             
-            # Update metadata
+            # Start from the existing metadata so fields that are NOT being
+            # updated (including non-standard keys such as XMP/custom entries)
+            # are preserved instead of silently dropped.
             metadata = {}
+            if reader.metadata:
+                for key, value in reader.metadata.items():
+                    metadata[key] = value
             
             title = metadata_dict.get('Title') if 'Title' in metadata_dict else metadata_dict.get('title')
             author = metadata_dict.get('Author') if 'Author' in metadata_dict else metadata_dict.get('author')
@@ -118,16 +149,11 @@ def update_metadata(input_path, output_path, metadata_dict):
             keywords = metadata_dict.get('Keywords') if 'Keywords' in metadata_dict else metadata_dict.get('keywords')
             creator = metadata_dict.get('Creator') if 'Creator' in metadata_dict else metadata_dict.get('creator')
 
-            if title is not None:
-                metadata['/Title'] = str(title)
-            if author is not None:
-                metadata['/Author'] = str(author)
-            if subject is not None:
-                metadata['/Subject'] = str(subject)
-            if keywords is not None:
-                metadata['/Keywords'] = str(keywords)
-            if creator is not None:
-                metadata['/Creator'] = str(creator)
+            _set_or_remove_field(metadata, '/Title', title)
+            _set_or_remove_field(metadata, '/Author', author)
+            _set_or_remove_field(metadata, '/Subject', subject)
+            _set_or_remove_field(metadata, '/Keywords', keywords)
+            _set_or_remove_field(metadata, '/Creator', creator)
             
             # Always set Producer to our app
             metadata['/Producer'] = 'PDFToolKit'
@@ -137,15 +163,13 @@ def update_metadata(input_path, output_path, metadata_dict):
             metadata['/ModDate'] = now
             
             # Preserve creation date if exists
-            if reader.metadata and reader.metadata.get('/CreationDate'):
-                metadata['/CreationDate'] = reader.metadata['/CreationDate']
-            else:
+            if '/CreationDate' not in metadata:
                 metadata['/CreationDate'] = now
             
             writer.add_metadata(metadata)
             
             # Write to file
-            with open(output_path, 'wb') as output_file:
+            with open(clean_output, 'wb') as output_file:
                 writer.write(output_file)
             
             return True
@@ -165,9 +189,15 @@ def clear_metadata(input_path, output_path):
     Returns:
         bool: True if successful
     """
+    clean_input = normalize_path(input_path)
+    clean_output = normalize_path(output_path)
+    if os.path.normpath(os.path.abspath(clean_input)).lower() == os.path.normpath(os.path.abspath(clean_output)).lower():
+        raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz. Lütfen farklı bir isim veya konum seçin.")
+
     try:
-        with open(input_path, 'rb') as f:
+        with open(clean_input, 'rb') as f:
             reader = PdfReader(f)
+            raise_if_encrypted(reader, label="PDF")
             writer = PdfWriter()
             
             # Copy all pages
@@ -185,7 +215,7 @@ def clear_metadata(input_path, output_path):
             writer.add_metadata(metadata)
             
             # Write to file
-            with open(output_path, 'wb') as output_file:
+            with open(clean_output, 'wb') as output_file:
                 writer.write(output_file)
             
             return True
@@ -207,6 +237,7 @@ def get_pdf_info(pdf_path):
     try:
         with open(pdf_path, 'rb') as f:
             reader = PdfReader(f)
+            raise_if_encrypted(reader, label="PDF")
             file_size = os.path.getsize(pdf_path)
             
             info = {

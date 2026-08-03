@@ -8,9 +8,42 @@ from PIL import Image as PILImage
 import os
 import io
 import logging
-from src.core.safety import validate_pdf_input, validate_page_count, MAX_PDF_PAGES
+from src.core.safety import (
+    validate_pdf_input,
+    validate_page_count,
+    raise_if_encrypted,
+    MAX_PDF_PAGES,
+    MAX_IMAGE_PIXELS,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _image_encoded_size(img):
+    """
+    Return the size of the image as it is stored in the PDF (the encoded
+    stream byte length), or 0 when it cannot be determined.
+
+    Comparing against the encoded size (instead of the decoded pixel data)
+    makes the "skip if the replacement would be larger" guard meaningful.
+    """
+    try:
+        obj = getattr(img, 'indirect_reference', None)
+        if obj is None:
+            return 0
+        if hasattr(obj, 'get_object'):
+            obj = obj.get_object()
+        # pypdf stores the raw (still-encoded) stream bytes on the object;
+        # its length is the /Length the PDF records for the stream.
+        raw = getattr(obj, '_data', None)
+        if raw is not None:
+            return int(len(raw))
+        length = obj.get('/Length') if hasattr(obj, 'get') else None
+        while hasattr(length, 'get_object'):
+            length = length.get_object()
+        return int(length or 0)
+    except Exception:
+        return 0
 
 def compress_pdf(input_path, output_path, quality=65, max_resolution=1500, grayscale=False, strip_metadata=False):
     """
@@ -28,13 +61,28 @@ def compress_pdf(input_path, output_path, quality=65, max_resolution=1500, grays
         bool: True if successful
     """
     # --- Input validation ---
-    validate_pdf_input(input_path)
-    quality = max(1, min(100, int(quality)))
-    max_resolution = max(72, int(max_resolution))
+    input_path = validate_pdf_input(input_path)
+    # validate_pdf_input returns a normalized but possibly RELATIVE path;
+    # normalize to an absolute path so the input==output guard below cannot be
+    # bypassed by passing a relative input and an absolute output to the same file.
+    input_path = os.path.normpath(os.path.abspath(input_path))
+    output_path = os.path.normpath(os.path.abspath(output_path))
+    if input_path.lower() == output_path.lower():
+        raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz. Lütfen farklı bir isim veya konum seçin.")
+    try:
+        quality = max(1, min(100, int(quality if quality is not None else 65)))
+    except (ValueError, TypeError):
+        quality = 65
+
+    try:
+        max_resolution = max(72, int(max_resolution if max_resolution is not None else 1500))
+    except (ValueError, TypeError):
+        max_resolution = 1500
 
     try:
         with open(input_path, 'rb') as f:
             reader = PdfReader(f)
+            raise_if_encrypted(reader, label="PDF")
             validate_page_count(len(reader.pages), MAX_PDF_PAGES)
             writer = PdfWriter()
             
@@ -57,23 +105,40 @@ def compress_pdf(input_path, output_path, quality=65, max_resolution=1500, grays
                                 if img_id in processed_images:
                                     continue
                                 processed_images.add(img_id)
-    
+
+                            # Decompression-bomb guard: inspect the image's declared
+                            # dimensions BEFORE decoding its pixel data, so oversized
+                            # images are skipped instead of decoded at full size.
+                            try:
+                                _img_ref = img.indirect_reference
+                                _img_obj = _img_ref.get_object() if _img_ref is not None else None
+                                img_w = int(_img_obj.get('/Width') or 0) if _img_obj is not None else 0
+                                img_h = int(_img_obj.get('/Height') or 0) if _img_obj is not None else 0
+                            except Exception:
+                                img_w = img_h = 0
+                            if img_w > 0 and img_h > 0 and img_w * img_h > MAX_IMAGE_PIXELS:
+                                logger.info(
+                                    f"Skipping oversized image ({img_w}x{img_h} px, "
+                                    f"limit {MAX_IMAGE_PIXELS} px)"
+                                )
+                                continue
+
                             new_img = img.image
-                            original_size = len(img.data) if hasattr(img, 'data') and img.data else 0
-                            
+                            original_size = _image_encoded_size(img)
+
                             if grayscale:
-                                # Convert to Grayscale ('L' mode) to massively reduce size
+                                if new_img.mode in ('RGBA', 'P', 'LA'):
+                                    rgba_img = new_img.convert('RGBA')
+                                    background = PILImage.new('RGB', rgba_img.size, (255, 255, 255))
+                                    background.paste(rgba_img, mask=rgba_img.split()[-1])
+                                    new_img = background
                                 new_img = new_img.convert('L')
                             else:
                                 # Ensure image is in a compressed-friendly format (RGB or L)
                                 if new_img.mode in ('RGBA', 'P', 'LA'):
-                                    background = PILImage.new('RGB', new_img.size, (255, 255, 255))
-                                    if new_img.mode == 'RGBA' or new_img.mode == 'LA':
-                                        # Handle alpha mask
-                                        mask = new_img.split()[-1]
-                                        background.paste(new_img, mask=mask)
-                                    else:
-                                        background.paste(new_img)
+                                    rgba_img = new_img.convert('RGBA')
+                                    background = PILImage.new('RGB', rgba_img.size, (255, 255, 255))
+                                    background.paste(rgba_img, mask=rgba_img.split()[-1])
                                     new_img = background
                                 elif new_img.mode not in ('RGB', 'L'):
                                     new_img = new_img.convert('RGB')
@@ -102,6 +167,11 @@ def compress_pdf(input_path, output_path, quality=65, max_resolution=1500, grays
                                     # Skip replacing if compressed image is larger
                                     logger.info(f"Skipping image compression: compressed size ({compressed_size} B) is larger/equal to original ({original_size} B)")
                                     continue
+                            else:
+                                # Encoded size is unknown, so the replacement could
+                                # silently increase the file; leave the image untouched.
+                                logger.info("Skipping image compression: original encoded size is unknown")
+                                continue
                             
                             # Replace image in PDF with lower quality JPEG encoding
                             img.replace(new_img, quality=quality)
@@ -134,7 +204,7 @@ def compress_pdf(input_path, output_path, quality=65, max_resolution=1500, grays
         
     except Exception as e:
         logger.error(f"Compression error: {e}", exc_info=True)
-        raise Exception(f"Sıkıştırma hatası: {str(e)}")
+        raise Exception(f"Sıkıştırma hatası: {str(e)}") from e
 
 
 def compress_pdf_rasterize(input_path, output_path, dpi=150, quality=60, grayscale=False, strip_metadata=False):
@@ -153,16 +223,32 @@ def compress_pdf_rasterize(input_path, output_path, dpi=150, quality=60, graysca
     Returns:
         bool: True if successful
     """
-    validate_pdf_input(input_path)
-    dpi = max(50, min(300, int(dpi)))
-    quality = max(1, min(100, int(quality)))
+    input_path = validate_pdf_input(input_path)
+    input_path = os.path.normpath(os.path.abspath(input_path))
+    output_path = os.path.normpath(os.path.abspath(output_path))
+    if input_path.lower() == output_path.lower():
+        raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz. Lütfen farklı bir isim veya konum seçin.")
+    try:
+        dpi = max(50, min(300, int(dpi if dpi is not None else 150)))
+    except (ValueError, TypeError):
+        dpi = 150
+
+    try:
+        quality = max(1, min(100, int(quality if quality is not None else 60)))
+    except (ValueError, TypeError):
+        quality = 60
     
     try:
         import pypdfium2 as pdfium
-        
-        doc = pdfium.PdfDocument(input_path)
+
+        try:
+            doc = pdfium.PdfDocument(input_path)
+        except Exception as e:
+            low = str(e).lower()
+            if "password" in low or "encrypted" in low or "decrypt" in low or "pdf_crypt" in low:
+                raise ValueError("Şifreli (parola korumalı) PDF dosyaları desteklenmiyor. Lütfen şifresi olmayan bir PDF dosyası kullanın.")
+            raise
         writer = PdfWriter()
-        pdf_streams = []
         try:
             validate_page_count(len(doc), MAX_PDF_PAGES, label="PDF (Rasterize)")
             for i in range(len(doc)):
@@ -182,6 +268,15 @@ def compress_pdf_rasterize(input_path, output_path, dpi=150, quality=60, graysca
                     if w_px <= 0 or h_px <= 0:
                         continue
                         
+                    # Prevent DecompressionBomb / memory exhaustion on giant pages
+                    total_pixels = w_px * h_px
+                    max_pixels = 80_000_000
+                    if total_pixels > max_pixels:
+                        ratio = (max_pixels / total_pixels) ** 0.5
+                        new_w = max(1, int(w_px * ratio))
+                        new_h = max(1, int(h_px * ratio))
+                        pil_img = pil_img.resize((new_w, new_h), PILImage.Resampling.LANCZOS)
+
                     # Save single page to in-memory PDF stream
                     page_pdf_buf = io.BytesIO()
                     pil_img.save(
@@ -191,8 +286,7 @@ def compress_pdf_rasterize(input_path, output_path, dpi=150, quality=60, graysca
                         quality=quality
                     )
                     page_pdf_buf.seek(0)
-                    pdf_streams.append(page_pdf_buf)
-                    
+
                     # Append page to the main writer
                     page_reader = PdfReader(page_pdf_buf)
                     writer.add_page(page_reader.pages[0])
@@ -236,15 +330,16 @@ def compress_pdf_rasterize(input_path, output_path, dpi=150, quality=60, graysca
                         w_out.add_metadata(metadata_to_write)
                         with open(temp_file, 'wb') as f_temp:
                             w_out.write(f_temp)
+                    # File handle f_out is now closed before move on Windows
                     shutil.move(temp_file, output_path)
             except Exception as ex:
-                logger.warning(f"Metadata post-processing failed in rasterize: {ex}")
+                logger.warning(f"Metadata post-processing skipped in rasterize: {ex}")
                 
             return True
         return False
     except Exception as e:
         logger.error(f"Rasterization compression error: {e}", exc_info=True)
-        raise Exception(f"Görselleştirerek sıkıştırma hatası: {str(e)}")
+        raise Exception(f"Görselleştirerek sıkıştırma hatası: {str(e)}") from e
 
 
 

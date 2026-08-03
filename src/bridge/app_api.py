@@ -5,15 +5,29 @@ Connects PyWebView JS Frontend to Python src/core backend services.
 
 import os
 import base64
+import binascii
 import logging
+import threading
+from functools import wraps
 from io import BytesIO
 from typing import List, Dict, Any, Optional
 
 import webview
 import pypdfium2 as pdfium
+from PIL import Image as PILImage
 
 # Core Services & Safety
-from src.core.safety import normalize_path
+from src.core.safety import (
+    ENCRYPTED_PDF_MESSAGE,
+    IMAGE_EXTENSIONS,
+    MAX_IMAGE_FILE_SIZE,
+    MAX_PDF_FILE_SIZE,
+    MAX_PDF_PAGES,
+    MAX_PREVIEW_PAGES,
+    PDF_EXTENSIONS,
+    normalize_path,
+    validate_pdf_input,
+)
 from src.core.pdf_merge import merge_pdfs
 from src.core.pdf_split import split_pdf
 from src.core.pdf_page_editor import apply_all_edits, extract_pages, delete_pages
@@ -26,6 +40,31 @@ from src.core.pdf_metadata import get_metadata, update_metadata, clear_metadata
 from src.utils.translations import Translator
 
 logger = logging.getLogger(__name__)
+
+# PyWebView dispatches every bridge call on its own worker thread, so two
+# concurrent calls (e.g. a double-triggered operation) would race on the same
+# PDFs/temp files. Serialize file-processing operations with a single lock.
+_OPERATION_LOCK = threading.Lock()
+
+
+def _serialized(method):
+    """Decorator: run a bridge method under the shared operation lock."""
+    @wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with _OPERATION_LOCK:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
+def _friendly_pdf_error(exc, fallback):
+    """
+    Map pypdf/pdfium encryption errors to a consistent user-facing message so
+    password-protected PDFs don't surface raw English exceptions.
+    """
+    low = str(exc).lower()
+    if "password" in low or "encrypted" in low or "decrypt" in low or "pdf_crypt" in low:
+        return ENCRYPTED_PDF_MESSAGE
+    return fallback
 
 
 class BridgeAPI:
@@ -114,25 +153,65 @@ class BridgeAPI:
             logger.error(f"Error opening folder dialog: {e}")
             return None
 
+    @_serialized
     def save_dropped_file(self, filename: str, data_url: str) -> Dict[str, Any]:
         """
         Saves a file dropped in JS (base64 data URL) into a temporary directory
         and returns its local absolute path.
+        Serialized with other file operations so the shared temp directory's
+        cleanup cannot race with an operation that is reading a dropped file.
         """
         try:
             import tempfile
+            import uuid
+            import time
+
             drop_dir = os.path.join(tempfile.gettempdir(), "pdftoolkit_drops")
             os.makedirs(drop_dir, exist_ok=True)
 
+            # Clean up dropped files older than 24 hours
+            now = time.time()
+            try:
+                for old_file in os.listdir(drop_dir):
+                    old_path = os.path.join(drop_dir, old_file)
+                    try:
+                        stat = os.stat(old_path)
+                        if stat.st_mtime < now - 86400:
+                            os.remove(old_path)
+                    except (OSError, FileNotFoundError):
+                        pass
+            except OSError:
+                pass
+
             clean_name = os.path.basename(filename) or "dropped_file.pdf"
-            target_path = os.path.join(drop_dir, clean_name)
+            ext = os.path.splitext(clean_name)[1].lower()
+            allowed_exts = {e.lower() for e in (PDF_EXTENSIONS | IMAGE_EXTENSIONS)}
+            if ext not in allowed_exts:
+                return {"success": False, "error": f"Geçersiz dosya türü ({ext}). Yalnızca PDF ve Görsel dosyaları desteklenir."}
+
+            max_size = MAX_PDF_FILE_SIZE if ext in PDF_EXTENSIONS else MAX_IMAGE_FILE_SIZE
+            if not isinstance(data_url, str):
+                return {"success": False, "error": "Dropped file data is invalid."}
 
             if "," in data_url:
                 _, encoded = data_url.split(",", 1)
             else:
                 encoded = data_url
 
-            file_bytes = base64.b64decode(encoded)
+            max_encoded_size = ((max_size + 2) // 3) * 4
+            if len(encoded) > max_encoded_size:
+                return {"success": False, "error": "Dropped file is too large."}
+
+            try:
+                file_bytes = base64.b64decode(encoded, validate=True)
+            except (ValueError, binascii.Error):
+                return {"success": False, "error": "Dropped file data is not valid base64."}
+
+            if len(file_bytes) > max_size:
+                return {"success": False, "error": "Dropped file is too large."}
+
+            unique_name = f"{uuid.uuid4().hex[:8]}_{clean_name}"
+            target_path = os.path.join(drop_dir, unique_name)
 
             with open(target_path, "wb") as f:
                 f.write(file_bytes)
@@ -142,18 +221,39 @@ class BridgeAPI:
             logger.error(f"Error saving dropped file: {e}")
             return {"success": False, "error": str(e)}
 
+    def save_text_file(self, file_path: str, content: str) -> Dict[str, Any]:
+        """Saves text content to specified file path."""
+        try:
+            clean_path = normalize_path(file_path)
+            parent_dir = os.path.dirname(clean_path)
+            if parent_dir:
+                os.makedirs(parent_dir, exist_ok=True)
+            with open(clean_path, "w", encoding="utf-8") as f:
+                f.write(content)
+            return {"success": True, "file_path": clean_path}
+        except Exception as e:
+            logger.error(f"Error saving text file: {e}")
+            return {"success": False, "error": str(e)}
+
     # ── PDF Information & Page Thumbnail Renderer ──
+    @_serialized
     def get_pdf_info(self, file_path: str) -> Dict[str, Any]:
         """Returns page count, title, size, and metadata for a PDF file."""
-        file_path = normalize_path(file_path)
-        if not os.path.isfile(file_path):
-            return {"success": False, "error": f"Dosya bulunamadı: {file_path}"}
-        
+        try:
+            file_path = validate_pdf_input(file_path)
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
         try:
             pdf = pdfium.PdfDocument(file_path)
-            page_count = len(pdf)
-            pdf.close()
-            
+            try:
+                page_count = len(pdf)
+            finally:
+                pdf.close()
+
+            if page_count > MAX_PDF_PAGES:
+                return {"success": False, "error": f"PDF çok fazla sayfa içeriyor ({page_count}). Maksimum {MAX_PDF_PAGES} sayfa."}
+
             file_size_bytes = os.path.getsize(file_path)
             meta = get_metadata(file_path)
             
@@ -166,55 +266,97 @@ class BridgeAPI:
                 "metadata": meta
             }
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
-    def render_pdf_thumbnails(self, file_path: str, max_pages: int = 150, scale: float = 0.5) -> Dict[str, Any]:
+    @_serialized
+    def render_pdf_thumbnails(self, file_path: str, max_pages: int = MAX_PREVIEW_PAGES, scale: float = 0.5) -> Dict[str, Any]:
         """
         Renders PDF pages into base64 PNG data URLs using pypdfium2
         for interactive thumbnail viewing in JS.
         """
-        file_path = normalize_path(file_path)
-        if not os.path.isfile(file_path):
-            return {"success": False, "error": f"Dosya bulunamadı: {file_path}"}
-
         try:
-            pdf = pdfium.PdfDocument(file_path)
-            total_pages = len(pdf)
-            render_count = min(total_pages, max_pages)
-            thumbnails = []
-
-            for i in range(render_count):
-                page = pdf[i]
-                image = page.render(scale=scale).to_pil()
-                page.close()
-                
-                buffered = BytesIO()
-                image.save(buffered, format="PNG")
-                img_str = base64.b64encode(buffered.getvalue()).decode("utf-8")
-                
-                thumbnails.append({
-                    "page_index": i,
-                    "page_number": i + 1,
-                    "width": image.width,
-                    "height": image.height,
-                    "data_url": f"data:image/png;base64,{img_str}"
-                })
-
-            pdf.close()
-            return {
-                "success": True,
-                "file_path": file_path,
-                "total_pages": total_pages,
-                "thumbnails": thumbnails
-            }
+            file_path = validate_pdf_input(file_path)
         except Exception as e:
-            logger.error(f"Error rendering thumbnails: {e}")
             return {"success": False, "error": str(e)}
 
+        try:
+            try:
+                max_pages = int(max_pages) if max_pages is not None else MAX_PREVIEW_PAGES
+            except (ValueError, TypeError):
+                max_pages = MAX_PREVIEW_PAGES
+            max_pages = max(1, max_pages)
+
+            try:
+                scale = float(scale) if scale is not None else 0.5
+            except (ValueError, TypeError):
+                scale = 0.5
+            scale = max(0.05, min(scale, 4.0))
+
+            pdf = pdfium.PdfDocument(file_path)
+            try:
+                total_pages = len(pdf)
+                if total_pages > MAX_PDF_PAGES:
+                    return {"success": False, "error": f"PDF çok fazla sayfa içeriyor ({total_pages}). Maksimum {MAX_PDF_PAGES} sayfa."}
+                if total_pages > max_pages:
+                    return {"success": False, "error": f"PDF {total_pages} sayfa içeriyor ancak düzenleyici en fazla {max_pages} sayfayı önizleyebilir. Daha küçük bir belge kullanın."}
+                thumbnails = []
+
+                for i in range(total_pages):
+                    page = pdf[i]
+                    try:
+                        # Cap rendered pixels BEFORE rendering: a malicious/huge
+                        # /MediaBox at a high scale would otherwise allocate a
+                        # massive bitmap. Compute the largest scale that stays
+                        # under MAX_PDF_PAGES-class pixel budget.
+                        page_w, page_h = page.get_size()
+                        max_pixels = 80_000_000
+                        effective_scale = scale
+                        total_pixels = float(page_w * page_h) * (scale * scale)
+                        if total_pixels > max_pixels:
+                            effective_scale = scale * (max_pixels / total_pixels) ** 0.5
+                        image = page.render(scale=effective_scale).to_pil()
+
+                        # Belt-and-suspenders: re-check the decoded size in case
+                        # get_size() returned a stale value.
+                        if image.width * image.height > max_pixels:
+                            ratio = (max_pixels / (image.width * image.height)) ** 0.5
+                            image = image.resize(
+                                (max(1, int(image.width * ratio)), max(1, int(image.height * ratio))),
+                                PILImage.Resampling.LANCZOS
+                            )
+                    finally:
+                        page.close()
+                    
+                    buffered = BytesIO()
+                    image.save(buffered, format="PNG")
+                    img_str = base64.b64encode(buffered.getvalue()).decode("utf-8")
+                    
+                    thumbnails.append({
+                        "page_index": i,
+                        "page_number": i + 1,
+                        "width": image.width,
+                        "height": image.height,
+                        "data_url": f"data:image/png;base64,{img_str}"
+                    })
+
+                return {
+                    "success": True,
+                    "file_path": file_path,
+                    "total_pages": total_pages,
+                    "thumbnails": thumbnails
+                }
+            finally:
+                pdf.close()
+        except Exception as e:
+            logger.error(f"Error rendering thumbnails: {e}")
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
+
     # ── PDF Operations Bridge ──
+    @_serialized
     def merge_pdfs(self, file_paths: List[str], output_path: str) -> Dict[str, Any]:
         """Merge multiple PDF files."""
         try:
+            file_paths = file_paths or []
             clean_inputs = [normalize_path(p) for p in file_paths if p]
             clean_output = normalize_path(output_path)
 
@@ -233,6 +375,7 @@ class BridgeAPI:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    @_serialized
     def split_pdf(self, file_path: str, output_dir: str, mode: str = "range", range_str: str = "") -> Dict[str, Any]:
         """Split PDF into multiple files."""
         try:
@@ -242,14 +385,14 @@ class BridgeAPI:
             if not os.path.isfile(clean_file):
                 return {"success": False, "error": f"Dosya bulunamadı: {os.path.basename(clean_file)}"}
 
-            output_param = f"{clean_dir}|{range_str}"
-            res = split_pdf(clean_file, mode, output_param)
+            res = split_pdf(clean_file, mode, clean_dir, range_str)
             if res:
                 return {"success": True, "output_dir": clean_dir}
             return {"success": False, "error": "Bölme işlemi başarısız oldu."}
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    @_serialized
     def reorder_pdf_pages(self, file_path: str, page_orders: List[int], page_rotations: Optional[Dict[str, int]] = None, output_path: str = "") -> Dict[str, Any]:
         """Reorder and rotate pages in a PDF file."""
         try:
@@ -275,6 +418,7 @@ class BridgeAPI:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    @_serialized
     def compress_pdf(self, file_path: str, output_path: str, quality_level: str = "medium") -> Dict[str, Any]:
         """Compress PDF file size."""
         try:
@@ -294,9 +438,12 @@ class BridgeAPI:
             quality_val = quality_map.get(quality_level, 65)
             
             res = compress_pdf(clean_file, clean_output, quality=quality_val)
-            new_size = os.path.getsize(clean_output) if os.path.exists(clean_output) else original_size
-            
-            savings_pct = round((1 - (new_size / original_size)) * 100, 1) if original_size > 0 else 0
+            if not res or not os.path.exists(clean_output):
+                return {"success": False, "error": "Sıkıştırma işlemi başarısız oldu."}
+
+            new_size = os.path.getsize(clean_output)
+            raw_savings = (1 - (new_size / original_size)) * 100 if original_size > 0 else 0
+            savings_pct = round(max(0.0, raw_savings), 1)
             
             return {
                 "success": True,
@@ -308,6 +455,7 @@ class BridgeAPI:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    @_serialized
     def add_text_watermark(self, file_path: str, output_path: str, text: str, font_size: int = 48, opacity: float = 0.3, angle: int = 45, color: str = "#888888", mode: str = "center") -> Dict[str, Any]:
         """Add text watermark to PDF."""
         try:
@@ -317,13 +465,19 @@ class BridgeAPI:
             if not os.path.isfile(clean_file):
                 return {"success": False, "error": f"Dosya bulunamadı: {os.path.basename(clean_file)}"}
 
+            font_size_val = int(font_size) if font_size is not None else 48
+            opacity_val = float(opacity) if opacity is not None else 0.3
+            angle_val = int(angle) if angle is not None else 45
+            color_val = str(color) if color else "#888888"
+            mode_val = str(mode) if mode else "center"
+
             config = {
-                'text': text,
-                'font_size': int(font_size),
-                'opacity': float(opacity),
-                'rotation': int(angle),
-                'color': color,
-                'mode': mode
+                'text': text or "",
+                'font_size': font_size_val,
+                'opacity': opacity_val,
+                'rotation': angle_val,
+                'color': color_val,
+                'mode': mode_val
             }
             res = add_watermark(clean_file, clean_output, config)
             if res:
@@ -332,6 +486,7 @@ class BridgeAPI:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    @_serialized
     def add_image_watermark(self, file_path: str, output_path: str, image_path: str, opacity: float = 0.3, angle: int = 0) -> Dict[str, Any]:
         """Add image watermark to PDF."""
         try:
@@ -344,10 +499,13 @@ class BridgeAPI:
             if not os.path.isfile(clean_img):
                 return {"success": False, "error": f"Görsel dosyası bulunamadı: {os.path.basename(clean_img)}"}
 
+            opacity_val = float(opacity) if opacity is not None else 0.3
+            angle_val = int(angle) if angle is not None else 0
+
             config = {
                 'image_path': clean_img,
-                'opacity': float(opacity),
-                'rotation': int(angle)
+                'opacity': opacity_val,
+                'rotation': angle_val
             }
             res = add_watermark(clean_file, clean_output, config)
             if res:
@@ -356,6 +514,41 @@ class BridgeAPI:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    @_serialized
+    def extract_pdf_pages(self, file_path: str, page_numbers: List[int], output_path: str) -> Dict[str, Any]:
+        """Extract specific pages from a PDF file."""
+        try:
+            clean_file = normalize_path(file_path)
+            clean_output = normalize_path(output_path)
+
+            if not os.path.isfile(clean_file):
+                return {"success": False, "error": f"Dosya bulunamadı: {os.path.basename(clean_file)}"}
+
+            res = extract_pages(clean_file, clean_output, page_numbers)
+            if res:
+                return {"success": True, "output_path": clean_output}
+            return {"success": False, "error": "Sayfa çıkarma başarısız oldu."}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    @_serialized
+    def delete_pdf_pages(self, file_path: str, page_numbers: List[int], output_path: str) -> Dict[str, Any]:
+        """Delete specific pages from a PDF file."""
+        try:
+            clean_file = normalize_path(file_path)
+            clean_output = normalize_path(output_path)
+
+            if not os.path.isfile(clean_file):
+                return {"success": False, "error": f"Dosya bulunamadı: {os.path.basename(clean_file)}"}
+
+            res = delete_pages(clean_file, clean_output, page_numbers)
+            if res:
+                return {"success": True, "output_path": clean_output}
+            return {"success": False, "error": "Sayfa silme başarısız oldu."}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    @_serialized
     def extract_tables(self, file_path: str, output_path: str, pages_str: str = "all") -> Dict[str, Any]:
         """Extract tables from PDF to Excel."""
         try:
@@ -365,12 +558,14 @@ class BridgeAPI:
             if not os.path.isfile(clean_file):
                 return {"success": False, "error": f"Dosya bulunamadı: {os.path.basename(clean_file)}"}
 
-            output_dir = os.path.dirname(clean_output)
-            extracted_count = extract_tables(clean_file, pages_str, output_dir)
+            extracted_count = extract_tables(clean_file, pages_str, clean_output)
+            if extracted_count == 0:
+                return {"success": False, "error": "Belgede tablo bulunamadı.", "extracted_count": 0}
             return {"success": True, "extracted_count": extracted_count, "output_path": clean_output}
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    @_serialized
     def summarize_pdf(self, file_path: str, sentence_count: int = 5, language: str = "turkish") -> Dict[str, Any]:
         """Generate AI text summary of PDF."""
         try:
@@ -384,9 +579,11 @@ class BridgeAPI:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
-    def images_to_pdf(self, image_paths: List[str], output_path: str, page_size: str = 'A4') -> Dict[str, Any]:
+    @_serialized
+    def images_to_pdf(self, image_paths: List[str], output_path: str, page_size: Any = 'A4') -> Dict[str, Any]:
         """Convert images to single PDF."""
         try:
+            image_paths = image_paths or []
             clean_inputs = [normalize_path(p) for p in image_paths if p]
             clean_output = normalize_path(output_path)
 
@@ -395,13 +592,21 @@ class BridgeAPI:
                 file_names = ", ".join([os.path.basename(p) for p in missing_files])
                 return {"success": False, "error": f"Seçilen görsellerden bazıları bulunamadı: {file_names}"}
 
-            res = convert_images_to_pdf(clean_inputs, page_size, clean_output)
+            if isinstance(page_size, bool):
+                page_size_str = 'A4' if page_size else 'Fit to Image'
+            elif isinstance(page_size, str) and page_size:
+                page_size_str = page_size
+            else:
+                page_size_str = 'A4'
+
+            res = convert_images_to_pdf(clean_inputs, page_size_str, clean_output)
             if res:
                 return {"success": True, "output_path": clean_output}
             return {"success": False, "error": "Görseller PDF'e dönüştürülemedi."}
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    @_serialized
     def get_metadata(self, file_path: str) -> Dict[str, Any]:
         """Get metadata of PDF."""
         try:
@@ -415,6 +620,7 @@ class BridgeAPI:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    @_serialized
     def update_metadata(self, file_path: str, metadata: Dict[str, str], output_path: str) -> Dict[str, Any]:
         """Update metadata of PDF."""
         try:
@@ -431,6 +637,7 @@ class BridgeAPI:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    @_serialized
     def clear_metadata(self, file_path: str, output_path: str) -> Dict[str, Any]:
         """Strip all metadata from PDF."""
         try:
