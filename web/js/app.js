@@ -16,7 +16,6 @@ const App = {
     compressFile: null,
     watermarkFile: null,
     metadataFile: null,
-    _loadingGuard: 0,
     _loadingInFlight: 0,
     _operationInProgress: false
   },
@@ -71,7 +70,6 @@ const App = {
   },
 
   clearCurrentView() {
-    this.state._loadingGuard++;
     switch (this.currentView) {
       case 'merge':
         this.state.mergeFiles = [];
@@ -205,12 +203,22 @@ const App = {
           // Determine if this dropzone accepts multiple files
           const isMultiFile = (dz.id === 'dz-merge' || dz.id === 'dz-img2pdf');
           const maxFiles = isMultiFile ? e.dataTransfer.files.length : 1;
+          // Files that lack a native path must be pushed to Python as base64
+          // strings, so reject oversized files here BEFORE reading them into
+          // memory — otherwise a huge file is fully materialized in JS and
+          // transferred over the bridge only to be rejected downstream.
+          const isImageDrop = (dz.id === 'dz-img2pdf');
+          const maxFileBytes = isImageDrop ? 100 * 1024 * 1024 : 250 * 1024 * 1024;
           const filePaths = [];
           for (let i = 0; i < maxFiles; i++) {
             const f = e.dataTransfer.files[i];
             if (f.path) {
               filePaths.push(f.path);
             } else {
+              if (f.size && f.size > maxFileBytes) {
+                this.toast(`${f.name} (${this.formatBytes(f.size)}) ${I18N.t("drop_too_large", "çok büyük.")}`, "warning");
+                continue;
+              }
               try {
                 const dataUrl = await this.readFileAsDataURL(f);
                 const res = await API.saveDroppedFile(f.name, dataUrl);
@@ -363,7 +371,7 @@ const App = {
           this.clearCurrentView();
         }
       } else {
-        this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+        this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
       }
     } finally {
       this.hideLoading();
@@ -462,14 +470,17 @@ const App = {
   async loadEditorFile(path) {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
 
-    const guardId = ++this.state._loadingGuard;
     this.state._loadingInFlight++;
     this.state.editorFile = path;
 
     await this.renderSelectedFileBox('page_editor', path, 'selectPageEditorFile');
 
-    if (this.state._loadingGuard !== guardId) {
+    // Stale-load guard: this load's result must only apply if it still matches
+    // the file the user currently selected for THIS view. A newer selection or
+    // a "Temizle" set editorFile to something else (or null) and supersedes us.
+    if (this.state.editorFile !== path) {
       this.state._loadingInFlight--;
+      this.renderSelectedFileBox('page_editor', null, 'selectPageEditorFile');
       return;
     }
 
@@ -483,7 +494,10 @@ const App = {
         this.hideLoading();
       }
     }
-    if (this.state._loadingGuard !== guardId) return;
+    if (this.state.editorFile !== path) {
+      this.renderSelectedFileBox('page_editor', null, 'selectPageEditorFile');
+      return;
+    }
 
     if (res && res.success) {
       this.state.editorPages = res.thumbnails.map(t => ({
@@ -493,7 +507,7 @@ const App = {
       document.getElementById('card-page_editor').style.display = 'block';
       this.renderEditorThumbnails();
     } else {
-      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
     }
   },
 
@@ -694,7 +708,7 @@ const App = {
         this.state.img2pdfFiles = [];
         this.renderImg2PdfList();
       } else {
-        this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+        this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
       }
     } finally {
       this.hideLoading();
@@ -764,7 +778,8 @@ const App = {
 
     this.state._operationInProgress = true;
     try {
-      const sentences = parseInt(document.getElementById('summary-sentences')?.value || 5) || 5;
+      const rawSentences = parseInt(document.getElementById('summary-sentences')?.value || '5', 10);
+      const sentences = Number.isNaN(rawSentences) ? 5 : Math.max(1, rawSentences);
       const langEl = document.getElementById('summary-lang');
       const lang = langEl ? langEl.value : "turkish";
 
@@ -776,7 +791,7 @@ const App = {
         document.getElementById('summary-output-container').style.display = 'block';
         this.toast(I18N.t("success", "Summary generated!"), "success");
       } else {
-        this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+        this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
       }
     } finally {
       this.hideLoading();
@@ -841,10 +856,10 @@ const App = {
       this.showLoading(I18N.t("compressing", "Compressing PDF..."));
       const res = await API.compressPdf(this.state.compressFile, savePath, quality);
 
-      if (res.success) {
+      if (res && res.success) {
         this.toast(`${I18N.t('compress_success', 'PDF Compressed!')} Savings: %${res.savings_pct}`, "success");
       } else {
-        this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+        this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
       }
     } finally {
       this.hideLoading();
@@ -955,14 +970,16 @@ const App = {
   async loadMetadataFile(path) {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
 
-    const guardId = ++this.state._loadingGuard;
     this.state._loadingInFlight++;
     this.state.metadataFile = path;
 
     await this.renderSelectedFileBox('metadata', path, 'selectMetadataFile');
 
-    if (this.state._loadingGuard !== guardId) {
+    // Stale-load guard scoped to the metadata view (independent from the page
+    // editor's loads): a newer selection or a "Temizle" supersedes us.
+    if (this.state.metadataFile !== path) {
       this.state._loadingInFlight--;
+      this.renderSelectedFileBox('metadata', null, 'selectMetadataFile');
       return;
     }
 
@@ -976,7 +993,10 @@ const App = {
         this.hideLoading();
       }
     }
-    if (this.state._loadingGuard !== guardId) return;
+    if (this.state.metadataFile !== path) {
+      this.renderSelectedFileBox('metadata', null, 'selectMetadataFile');
+      return;
+    }
 
     if (res && res.success) {
       const meta = res.metadata || {};
@@ -992,7 +1012,7 @@ const App = {
 
       document.getElementById('card-metadata-opts').style.display = 'block';
     } else {
-      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
     }
   },
 
@@ -1049,7 +1069,7 @@ const App = {
         document.getElementById('meta-creator').value = '';
         this.toast(I18N.t("meta_cleared", "Metadata cleared successfully!"), "success");
       } else {
-        this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+        this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
       }
     } finally {
       this.hideLoading();

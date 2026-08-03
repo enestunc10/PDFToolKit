@@ -180,6 +180,15 @@ class PDFDocumentEngine:
             for out_idx, page_num in enumerate(filtered_sequence):
                 page = writer.add_page(copy.copy(reader.pages[page_num]))
 
+                # Normalize a malformed SOURCE /Rotate (e.g. 45) to the nearest
+                # valid 0/90/180/270 value even on pages that are NOT selected
+                # for rotation, so no invalid value leaks into the output.
+                current_rotation = int(page.rotation or 0) % 360
+                if current_rotation % 90 != 0:
+                    snapped = ((current_rotation + 45) // 90) * 90 % 360
+                    page[NameObject('/Rotate')] = NumberObject(snapped)
+                    current_rotation = snapped
+
                 # Rotation — keyed strictly by out_idx (position in the output sequence).
                 # We do NOT fall back to page_num because when pages are deleted or
                 # reordered, out_idx != page_num and the fallback causes rotations
@@ -187,11 +196,7 @@ class PDFDocumentEngine:
                 angle = rotations.get(out_idx, rotations.get(str(out_idx), 0))
                 if angle:
                     angle = int(angle)
-                    current_rotation = int(page.rotation or 0) % 360
-                    # Snap a malformed SOURCE /Rotate (e.g. 45) to the nearest valid
-                    # 0/90/180/270 value so the delta below is always a multiple of 90
-                    # (otherwise pypdf's rotate() raises "Rotation angle must be a
-                    # multiple of 90") and so no invalid value leaks into the output.
+                    # current_rotation is already a valid multiple of 90 here.
                     snapped = ((current_rotation + 45) // 90) * 90 % 360
                     target_rotation = ((snapped + angle) % 360 + 360) % 360
                     # Snap the requested angle's landing point too: PDF /Rotate must be
@@ -252,9 +257,22 @@ class PDFDocumentEngine:
             # Apply metadata policy
             metadata_policy.apply(reader, writer)
 
-            # Write output
-            with open(clean_output, 'wb') as out_file:
-                writer.write(out_file)
+            # Stage the transform output to a unique temporary sibling that
+            # keeps a .pdf extension (compress_pdf/compress_pdf_rasterize
+            # re-validate the input extension). The user-chosen output path is
+            # only touched on success: if the transform fails, a pre-existing
+            # file at clean_output is never overwritten or destroyed.
+            staged_output = f"{clean_output}.{uuid.uuid4().hex[:8]}.part.pdf"
+            try:
+                with open(staged_output, 'wb') as out_file:
+                    writer.write(out_file)
+            except Exception:
+                try:
+                    if os.path.exists(staged_output):
+                        os.remove(staged_output)
+                except OSError:
+                    pass
+                raise
 
         # Post-transformation compression if configured
         if compression_config:
@@ -263,24 +281,31 @@ class PDFDocumentEngine:
             quality = compression_config.get('quality', 65)
             grayscale = compression_config.get('grayscale', False)
 
-            import uuid
             temp_output = f"{clean_output}.{uuid.uuid4().hex[:8]}.tmp"
             try:
                 if is_rasterize:
                     dpi = compression_config.get('dpi', 150)
-                    compress_pdf_rasterize(clean_output, temp_output, dpi=dpi, quality=quality, grayscale=grayscale)
+                    compress_pdf_rasterize(staged_output, temp_output, dpi=dpi, quality=quality, grayscale=grayscale)
                 else:
-                    compress_pdf(clean_output, temp_output, quality=quality, grayscale=grayscale)
+                    compress_pdf(staged_output, temp_output, quality=quality, grayscale=grayscale)
 
                 if os.path.exists(temp_output):
                     os.replace(temp_output, clean_output)
+                # The staged transform is consumed by compression; drop it so
+                # a successful operation leaves no stray temp sibling.
+                try:
+                    if os.path.exists(staged_output):
+                        os.remove(staged_output)
+                except OSError:
+                    pass
             except Exception as e:
-                # The transformation itself succeeded and clean_output exists, but the
-                # requested compression step failed. Report this instead of silently
-                # returning True, which would present an uncompressed file as success.
-                # Remove both the temp file and the uncompressed output so the failed
-                # operation leaves no artifact that could be mistaken for a success.
-                for stale_path in (temp_output, clean_output):
+                # The transformation itself succeeded, but the requested
+                # compression step failed. Report this instead of silently
+                # returning True. The staged transform and the partial
+                # compression output are removed so no artifact is left at
+                # (or around) the user's chosen output path; a pre-existing
+                # file at clean_output is left untouched.
+                for stale_path in (staged_output, temp_output):
                     try:
                         if os.path.exists(stale_path):
                             os.remove(stale_path)
@@ -289,6 +314,16 @@ class PDFDocumentEngine:
                 raise RuntimeError(
                     f"PDF dönüşümü tamamlandı ancak sıkıştırma adımı başarısız oldu: {e}"
                 ) from e
+        else:
+            try:
+                os.replace(staged_output, clean_output)
+            except Exception:
+                try:
+                    if os.path.exists(staged_output):
+                        os.remove(staged_output)
+                except OSError:
+                    pass
+                raise
 
         return True
 
@@ -336,8 +371,21 @@ class PDFDocumentEngine:
             first_reader = readers[0] if readers else None
             metadata_policy.apply(first_reader, writer)
 
-            with open(clean_output, 'wb') as out_file:
-                writer.write(out_file)
+            # Stage the merge output to a unique temporary sibling and only
+            # move it to the user-chosen path on success, so a failed merge
+            # never truncates/overwrites a pre-existing file at clean_output.
+            staged_output = f"{clean_output}.{uuid.uuid4().hex[:8]}.part.pdf"
+            try:
+                with open(staged_output, 'wb') as out_file:
+                    writer.write(out_file)
+                os.replace(staged_output, clean_output)
+            except Exception:
+                try:
+                    if os.path.exists(staged_output):
+                        os.remove(staged_output)
+                except OSError:
+                    pass
+                raise
 
         return True
 
@@ -484,7 +532,21 @@ class PDFDocumentEngine:
                     pass
             raise
 
-        for temp_path, final_path in staged_parts:
-            os.replace(temp_path, final_path)
+        # Promote staged parts to their final names. If any rename fails
+        # (e.g. a target file is locked on Windows), remove the parts that
+        # have not been renamed yet so a failed split leaves no stray
+        # `.part` temp files behind. Already-promoted finals are left as-is:
+        # the raised error already signals the failure to the caller.
+        try:
+            for temp_path, final_path in staged_parts:
+                os.replace(temp_path, final_path)
+        except Exception:
+            for temp_path, _ in staged_parts:
+                try:
+                    if os.path.exists(temp_path):
+                        os.remove(temp_path)
+                except OSError:
+                    pass
+            raise
 
         return output_files

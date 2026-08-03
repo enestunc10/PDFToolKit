@@ -6,6 +6,7 @@ Handles reading, updating, and clearing PDF metadata information.
 from pypdf import PdfReader, PdfWriter
 from datetime import datetime
 import os
+import uuid
 from src.core.safety import normalize_path, raise_if_encrypted
 
 
@@ -168,9 +169,20 @@ def update_metadata(input_path, output_path, metadata_dict):
             
             writer.add_metadata(metadata)
             
-            # Write to file
-            with open(clean_output, 'wb') as output_file:
-                writer.write(output_file)
+            # Write to file atomically: stage to a temp sibling and replace on
+            # success so a failed write never truncates a pre-existing file.
+            staged_output = f"{clean_output}.{uuid.uuid4().hex[:8]}.part.pdf"
+            try:
+                with open(staged_output, 'wb') as output_file:
+                    writer.write(output_file)
+                os.replace(staged_output, clean_output)
+            except Exception:
+                try:
+                    if os.path.exists(staged_output):
+                        os.remove(staged_output)
+                except OSError:
+                    pass
+                raise
             
             return True
         
@@ -214,9 +226,20 @@ def clear_metadata(input_path, output_path):
             
             writer.add_metadata(metadata)
             
-            # Write to file
-            with open(clean_output, 'wb') as output_file:
-                writer.write(output_file)
+            # Write to file atomically: stage to a temp sibling and replace on
+            # success so a failed write never truncates a pre-existing file.
+            staged_output = f"{clean_output}.{uuid.uuid4().hex[:8]}.part.pdf"
+            try:
+                with open(staged_output, 'wb') as output_file:
+                    writer.write(output_file)
+                os.replace(staged_output, clean_output)
+            except Exception:
+                try:
+                    if os.path.exists(staged_output):
+                        os.remove(staged_output)
+                except OSError:
+                    pass
+                raise
             
             return True
         

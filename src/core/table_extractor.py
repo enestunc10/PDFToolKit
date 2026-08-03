@@ -5,6 +5,7 @@ Uses pdfplumber (MIT License) - No Ghostscript dependency required.
 
 import logging
 import os
+import uuid
 
 import pandas as pd
 import pdfplumber
@@ -212,11 +213,26 @@ def extract_tables(input_path, pages, output_destination):
         if not table_info:
             return 0
 
-        with pd.ExcelWriter(output_file, engine="openpyxl") as writer:
-            for index, (table, page_num) in enumerate(table_info, start=1):
-                df = _table_to_dataframe(table)
-                sheet_name = f"Table_{index}_Page_{page_num}"[:31]
-                df.to_excel(writer, sheet_name=sheet_name, index=False)
+        # Write through a lowercase-extension staging file, then rename to the
+        # user-chosen name. pandas/openpyxl reject uppercase or mixed-case
+        # ".XLSX" paths ("Invalid extension for engine"), so writing directly to
+        # the chosen path would fail for e.g. "Tablo.XLSX". The staged rename
+        # also keeps the write atomic (no truncation of a pre-existing file).
+        staged_xlsx = f"{output_file}.{uuid.uuid4().hex[:8]}.part.xlsx"
+        try:
+            with pd.ExcelWriter(staged_xlsx, engine="openpyxl") as writer:
+                for index, (table, page_num) in enumerate(table_info, start=1):
+                    df = _table_to_dataframe(table)
+                    sheet_name = f"Table_{index}_Page_{page_num}"[:31]
+                    df.to_excel(writer, sheet_name=sheet_name, index=False)
+            os.replace(staged_xlsx, output_file)
+        except Exception:
+            try:
+                if os.path.exists(staged_xlsx):
+                    os.remove(staged_xlsx)
+            except OSError:
+                pass
+            raise
 
         return len(table_info)
 

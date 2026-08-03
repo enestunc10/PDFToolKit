@@ -7,6 +7,7 @@ from pypdf import PdfReader, PdfWriter
 from PIL import Image as PILImage
 import os
 import io
+import uuid
 import logging
 from src.core.safety import (
     validate_pdf_input,
@@ -196,10 +197,22 @@ def compress_pdf(input_path, output_path, quality=65, max_resolution=1500, grays
             elif reader.metadata:
                 writer.add_metadata(reader.metadata)
                 
-            # Write to output
-            with open(output_path, 'wb') as output_file:
-                writer.write(output_file)
-                
+            # Write to output atomically: stage to a temp sibling and replace
+            # on success so a failed write never truncates a pre-existing file
+            # at the user-chosen output path.
+            staged_output = f"{output_path}.{uuid.uuid4().hex[:8]}.part.pdf"
+            try:
+                with open(staged_output, 'wb') as output_file:
+                    writer.write(output_file)
+                os.replace(staged_output, output_path)
+            except Exception:
+                try:
+                    if os.path.exists(staged_output):
+                        os.remove(staged_output)
+                except OSError:
+                    pass
+                raise
+
         return True
         
     except Exception as e:
@@ -256,6 +269,14 @@ def compress_pdf_rasterize(input_path, output_path, dpi=150, quality=60, graysca
                 try:
                     # scale = DPI / 72 (PDF points are 1/72 of an inch)
                     scale = dpi / 72.0
+                    # Cap rendered pixels BEFORE rendering (mirrors the thumbnail
+                    # renderer in app_api.render_pdf_thumbnails): a huge /MediaBox
+                    # at a high DPI would otherwise allocate a massive bitmap.
+                    page_w, page_h = page.get_size()
+                    max_pixels = 80_000_000
+                    total_pixels = float(page_w * page_h) * (scale * scale)
+                    if total_pixels > max_pixels:
+                        scale = scale * (max_pixels / total_pixels) ** 0.5
                     bitmap = page.render(scale=scale)
                     pil_img = bitmap.to_pil()
                     
@@ -296,8 +317,18 @@ def compress_pdf_rasterize(input_path, output_path, dpi=150, quality=60, graysca
             doc.close()
         
         if len(writer.pages) > 0:
-            with open(output_path, 'wb') as output_file:
-                writer.write(output_file)
+            staged_output = f"{output_path}.{uuid.uuid4().hex[:8]}.part.pdf"
+            try:
+                with open(staged_output, 'wb') as output_file:
+                    writer.write(output_file)
+                os.replace(staged_output, output_path)
+            except Exception:
+                try:
+                    if os.path.exists(staged_output):
+                        os.remove(staged_output)
+                except OSError:
+                    pass
+                raise
             
             # Post-process metadata for consistency
             try:

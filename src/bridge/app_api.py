@@ -58,12 +58,27 @@ def _serialized(method):
 
 def _friendly_pdf_error(exc, fallback):
     """
-    Map pypdf/pdfium encryption errors to a consistent user-facing message so
-    password-protected PDFs don't surface raw English exceptions.
+    Map raw pypdf/pdfium errors to a consistent user-facing message so
+    password-protected or corrupt PDFs don't surface raw English exceptions.
+    Already-localized (Turkish) messages pass through unchanged.
     """
     low = str(exc).lower()
     if "password" in low or "encrypted" in low or "decrypt" in low or "pdf_crypt" in low:
         return ENCRYPTED_PDF_MESSAGE
+    # Turkish app messages contain Turkish diacritics; leave them untouched so
+    # wrappers like "Sıkıştırma hatası: ..." keep their context.
+    if any(ch in fallback for ch in "şğüöçıİŞĞÜÖÇ"):
+        return fallback
+    low_fallback = fallback.lower()
+    if any(tok in low_fallback for tok in (
+        "eof marker",
+        "stream has ended",
+        "failed to read file header",
+        "invalid pdf",
+        "startxref",
+        "malformed pdf",
+    )):
+        return "PDF dosyası okunamadı: dosya bozuk, eksik veya desteklenmeyen bir PDF olabilir."
     return fallback
 
 
@@ -71,6 +86,10 @@ class BridgeAPI:
     def __init__(self):
         self._window = None
         self.translator = Translator()
+        # File names of dropped files that have been handed to the frontend.
+        # The 24h cleanup must not delete a file the UI still references, so
+        # these are exempt until they are old enough to be safely forgotten.
+        self._active_drops = set()
 
     def set_window(self, window):
         self._window = window
@@ -169,17 +188,24 @@ class BridgeAPI:
             drop_dir = os.path.join(tempfile.gettempdir(), "pdftoolkit_drops")
             os.makedirs(drop_dir, exist_ok=True)
 
-            # Clean up dropped files older than 24 hours
+            # Clean up dropped files older than 24 hours, but never delete a
+            # file that was already handed to the frontend (it may still be
+            # referenced in a merge/editor list) until it is > 7 days old.
             now = time.time()
             try:
                 for old_file in os.listdir(drop_dir):
                     old_path = os.path.join(drop_dir, old_file)
                     try:
                         stat = os.stat(old_path)
-                        if stat.st_mtime < now - 86400:
-                            os.remove(old_path)
                     except (OSError, FileNotFoundError):
-                        pass
+                        continue
+                    if stat.st_mtime >= now - 86400:
+                        continue
+                    if old_file in self._active_drops:
+                        if stat.st_mtime >= now - 7 * 86400:
+                            continue
+                        self._active_drops.discard(old_file)
+                    os.remove(old_path)
             except OSError:
                 pass
 
@@ -216,15 +242,19 @@ class BridgeAPI:
             with open(target_path, "wb") as f:
                 f.write(file_bytes)
 
+            self._active_drops.add(unique_name)
+
             return {"success": True, "file_path": normalize_path(target_path)}
         except Exception as e:
             logger.error(f"Error saving dropped file: {e}")
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     def save_text_file(self, file_path: str, content: str) -> Dict[str, Any]:
         """Saves text content to specified file path."""
         try:
             clean_path = normalize_path(file_path)
+            if not os.path.isabs(clean_path):
+                return {"success": False, "error": "Kayıt yolu mutlak (tam) bir yol olmalıdır."}
             parent_dir = os.path.dirname(clean_path)
             if parent_dir:
                 os.makedirs(parent_dir, exist_ok=True)
@@ -233,7 +263,7 @@ class BridgeAPI:
             return {"success": True, "file_path": clean_path}
         except Exception as e:
             logger.error(f"Error saving text file: {e}")
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     # ── PDF Information & Page Thumbnail Renderer ──
     @_serialized
@@ -242,7 +272,7 @@ class BridgeAPI:
         try:
             file_path = validate_pdf_input(file_path)
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
         try:
             pdf = pdfium.PdfDocument(file_path)
@@ -277,7 +307,7 @@ class BridgeAPI:
         try:
             file_path = validate_pdf_input(file_path)
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
         try:
             try:
@@ -373,7 +403,7 @@ class BridgeAPI:
                 return {"success": True, "output_path": clean_output}
             return {"success": False, "error": "Birleştirme başarısız oldu."}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     @_serialized
     def split_pdf(self, file_path: str, output_dir: str, mode: str = "range", range_str: str = "") -> Dict[str, Any]:
@@ -390,7 +420,7 @@ class BridgeAPI:
                 return {"success": True, "output_dir": clean_dir}
             return {"success": False, "error": "Bölme işlemi başarısız oldu."}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     @_serialized
     def reorder_pdf_pages(self, file_path: str, page_orders: List[int], page_rotations: Optional[Dict[str, int]] = None, output_path: str = "") -> Dict[str, Any]:
@@ -416,7 +446,7 @@ class BridgeAPI:
                 return {"success": True, "output_path": clean_output}
             return {"success": False, "error": "Sayfa düzenleme başarısız oldu."}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     @_serialized
     def compress_pdf(self, file_path: str, output_path: str, quality_level: str = "medium") -> Dict[str, Any]:
@@ -453,7 +483,7 @@ class BridgeAPI:
                 "savings_pct": savings_pct
             }
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     @_serialized
     def add_text_watermark(self, file_path: str, output_path: str, text: str, font_size: int = 48, opacity: float = 0.3, angle: int = 45, color: str = "#888888", mode: str = "center") -> Dict[str, Any]:
@@ -484,7 +514,7 @@ class BridgeAPI:
                 return {"success": True, "output_path": clean_output}
             return {"success": False, "error": "Filigran eklenemedi."}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     @_serialized
     def add_image_watermark(self, file_path: str, output_path: str, image_path: str, opacity: float = 0.3, angle: int = 0) -> Dict[str, Any]:
@@ -512,7 +542,7 @@ class BridgeAPI:
                 return {"success": True, "output_path": clean_output}
             return {"success": False, "error": "Görsel filigranı eklenemedi."}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     @_serialized
     def extract_pdf_pages(self, file_path: str, page_numbers: List[int], output_path: str) -> Dict[str, Any]:
@@ -529,7 +559,7 @@ class BridgeAPI:
                 return {"success": True, "output_path": clean_output}
             return {"success": False, "error": "Sayfa çıkarma başarısız oldu."}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     @_serialized
     def delete_pdf_pages(self, file_path: str, page_numbers: List[int], output_path: str) -> Dict[str, Any]:
@@ -546,7 +576,7 @@ class BridgeAPI:
                 return {"success": True, "output_path": clean_output}
             return {"success": False, "error": "Sayfa silme başarısız oldu."}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     @_serialized
     def extract_tables(self, file_path: str, output_path: str, pages_str: str = "all") -> Dict[str, Any]:
@@ -563,7 +593,7 @@ class BridgeAPI:
                 return {"success": False, "error": "Belgede tablo bulunamadı.", "extracted_count": 0}
             return {"success": True, "extracted_count": extracted_count, "output_path": clean_output}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     @_serialized
     def summarize_pdf(self, file_path: str, sentence_count: int = 5, language: str = "turkish") -> Dict[str, Any]:
@@ -577,7 +607,7 @@ class BridgeAPI:
             summary_text = summarize_pdf(clean_file, sentence_count=sentence_count, language=language)
             return {"success": True, "summary": summary_text}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     @_serialized
     def images_to_pdf(self, image_paths: List[str], output_path: str, page_size: Any = 'A4') -> Dict[str, Any]:
@@ -604,7 +634,7 @@ class BridgeAPI:
                 return {"success": True, "output_path": clean_output}
             return {"success": False, "error": "Görseller PDF'e dönüştürülemedi."}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     @_serialized
     def get_metadata(self, file_path: str) -> Dict[str, Any]:
@@ -618,7 +648,7 @@ class BridgeAPI:
             meta = get_metadata(clean_file)
             return {"success": True, "metadata": meta}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     @_serialized
     def update_metadata(self, file_path: str, metadata: Dict[str, str], output_path: str) -> Dict[str, Any]:
@@ -635,7 +665,7 @@ class BridgeAPI:
                 return {"success": True, "output_path": clean_output}
             return {"success": False, "error": "Meta veri güncellenemedi."}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     @_serialized
     def clear_metadata(self, file_path: str, output_path: str) -> Dict[str, Any]:
@@ -652,7 +682,7 @@ class BridgeAPI:
                 return {"success": True, "output_path": clean_output}
             return {"success": False, "error": "Meta veri temizlenemedi."}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     def get_translations(self, lang: str = "tr") -> Dict[str, str]:
         """Get all localization strings for specified language."""

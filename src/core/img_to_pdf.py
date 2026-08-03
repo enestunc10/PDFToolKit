@@ -1,5 +1,6 @@
 from PIL import Image
 import os
+import uuid
 import logging
 from src.core.safety import (
     validate_image_input,
@@ -128,9 +129,21 @@ def convert_images_to_pdf(file_list, page_size, output_path):
         if not images:
             raise ValueError("İşlenecek geçerli resim dosyası bulunamadı.")
 
-        images[0].save(
-            output_path, "PDF", resolution=100.0, save_all=True, append_images=images[1:]
-        )
+        # Write to output atomically: stage to a temp sibling and replace on
+        # success so a failed write never truncates a pre-existing file.
+        staged_output = f"{output_path}.{uuid.uuid4().hex[:8]}.part.pdf"
+        try:
+            images[0].save(
+                staged_output, "PDF", resolution=100.0, save_all=True, append_images=images[1:]
+            )
+            os.replace(staged_output, output_path)
+        except Exception:
+            try:
+                if os.path.exists(staged_output):
+                    os.remove(staged_output)
+            except OSError:
+                pass
+            raise
         return True
     except Exception as e:
         logger.error(f"Img2PDF error: {e}", exc_info=True)
