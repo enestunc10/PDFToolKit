@@ -77,7 +77,23 @@ def _friendly_pdf_error(exc, fallback):
             prefix = fallback.split(": ", 1)[0]
             return prefix + "."
         return fallback
+    # Also catch ASCII-ified Turkish wrappers (e.g. "Tablo cikarma hatasi: ...")
+    # that don't contain diacritics but are still app-generated messages.
+    _TURKISH_ASCII_PREFIXES = (
+        "tablo cikarma hatasi",
+        "birlestirme hatasi",
+        "bolme hatasi",
+        "sikistirma hatasi",
+        "filigran hatasi",
+        "donusturme hatasi",
+        "meta veri hatasi",
+    )
     low_fallback = fallback.lower()
+    if any(low_fallback.startswith(prefix) for prefix in _TURKISH_ASCII_PREFIXES):
+        if ": " in fallback:
+            prefix = fallback.split(": ", 1)[0]
+            return prefix + "."
+        return fallback
     if any(tok in low_fallback for tok in (
         "eof marker",
         "stream has ended",

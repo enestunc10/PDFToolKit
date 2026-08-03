@@ -507,6 +507,10 @@ const App = {
       document.getElementById('card-page_editor').style.display = 'block';
       this.renderEditorThumbnails();
     } else {
+      // Clear stale state so a subsequent "Save" cannot write old page orders
+      // against the new (failed) file path.
+      this.state.editorPages = [];
+      document.getElementById('card-page_editor').style.display = 'none';
       this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
     }
   },
@@ -1012,6 +1016,15 @@ const App = {
 
       document.getElementById('card-metadata-opts').style.display = 'block';
     } else {
+      // Clear stale state so a subsequent "Save Metadata" cannot write
+      // old metadata to the new (failed) file path.
+      this.state.metadataFile = null;
+      document.getElementById('meta-title').value = '';
+      document.getElementById('meta-author').value = '';
+      document.getElementById('meta-subject').value = '';
+      document.getElementById('meta-keywords').value = '';
+      document.getElementById('meta-creator').value = '';
+      document.getElementById('card-metadata-opts').style.display = 'none';
       this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
     }
   },

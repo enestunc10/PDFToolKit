@@ -516,7 +516,11 @@ class PDFDocumentEngine:
                         raise ValueError(
                             f"Parça sayısı en az 1 olmalıdır (girilen: {num_parts})."
                         )
-                    num_parts = min(num_parts, total_pages)
+                    if num_parts > total_pages:
+                        raise ValueError(
+                            f"Parça sayısı ({num_parts}), toplam sayfa sayısından ({total_pages}) "
+                            "fazla olamaz."
+                        )
 
                     # Distribute pages as evenly as possible across exactly
                     # num_parts files: every part gets base_size pages and the

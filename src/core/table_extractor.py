@@ -85,7 +85,23 @@ def _remove_empty_rows(table):
 
 
 def _is_likely_header(first_row, data_rows):
-    """Heuristic to determine if the first row is likely a header row."""
+    """
+    Heuristic to determine if the first row is likely a header row.
+
+    Decision rules, in priority order:
+      * A first row that is entirely numeric is data.
+      * A numeric first row that resembles the data rows is data.
+      * A first row that is numerically distinct from the data rows (text over
+        numeric, or numeric over text) is a header.
+      * When both the first row and the data rows are plain text, numeric ratio
+        cannot separate header from data. Two further signals are used:
+          - header rows are usually LESS fully populated than the data rows
+            beneath them (blank cells for merged/spanning columns), whereas a
+            headerless table's first row is as complete as the rest; and
+          - header labels do not repeat inside the same column of the data.
+      * If neither signal is conclusive, stay conservative and treat the first
+        row as data so a headerless table never silently loses its first row.
+    """
     if not data_rows:
         return False
 
@@ -105,9 +121,6 @@ def _is_likely_header(first_row, data_rows):
     if numeric_count == len(non_empty_cells):
         return False
 
-    # Compare numeric ratio of first row vs. data rows.
-    # We need at least 1 data row to compare against (was >= 2, which skipped
-    # the comparison for 2-row tables and unconditionally returned True).
     def row_numeric_ratio(row):
         cells = [cell for cell in row if cell is not None and str(cell).strip()]
         if not cells:
@@ -125,18 +138,50 @@ def _is_likely_header(first_row, data_rows):
     data_ratios = [row_numeric_ratio(r) for r in data_rows[:5]]
     avg_data_ratio = sum(data_ratios) / len(data_ratios) if data_ratios else 0
 
-    # If first row has similar numeric ratio to data rows, it's likely data not header.
-    # A first row that looks just like the data rows (similar ratio, or both low-numeric)
-    # should not be treated as a header.
+    # Numeric first row that resembles the data rows → data, not a header.
     if first_ratio > 0.3 and abs(first_ratio - avg_data_ratio) < 0.2:
         return False
 
-    # If the first row and data rows are both text-heavy (low numeric ratio) and
-    # their ratios are similar, the first row is likely data, not a header.
-    if abs(first_ratio - avg_data_ratio) < 0.15:
-        return False
+    # Numerically distinct first row → header: a text row over numeric data or
+    # a numeric row over text data is structurally different from its data.
+    if first_ratio > 0.3 and avg_data_ratio <= 0.3:
+        return True
+    if first_ratio <= 0.3 and avg_data_ratio > 0.3:
+        return True
 
-    return True
+    # From here both the first row and the data rows are text-heavy; numeric
+    # ratio carries no information. The strongest remaining signal is fullness:
+    # a header row typically has blank cells (merged/spanning columns) while the
+    # data rows beneath it are fully populated. A headerless table's first row
+    # is as complete as the rest, so it is not consumed.
+    def fraction_empty(row):
+        if not row:
+            return 0
+        return sum(1 for c in row if c is None or not str(c).strip()) / len(row)
+
+    first_empty = fraction_empty(first_row)
+    data_empty = sum(fraction_empty(r) for r in data_rows[:5]) / len(data_rows[:5])
+
+    if first_empty > 0 and first_empty > data_empty:
+        return True
+
+    # If any first-row value repeats inside the same column of the data rows,
+    # the first row reads like data values rather than column labels.
+    num_cols = len(first_row)
+    for col_idx in range(num_cols):
+        first_val = first_row[col_idx]
+        if first_val is None or not str(first_val).strip():
+            continue
+        first_val_lower = str(first_val).strip().lower()
+        for dr in data_rows[:5]:
+            if col_idx < len(dr):
+                dv = dr[col_idx]
+                if dv is not None and str(dv).strip().lower() == first_val_lower:
+                    return False
+
+    # No decisive signal: keep the first row as data so a headerless table does
+    # not silently lose a row (BUG-1).
+    return False
 
 
 def _table_to_dataframe(table):
