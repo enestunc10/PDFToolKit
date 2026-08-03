@@ -21,17 +21,13 @@ def _ensure_nltk_data_in_background():
     offline systems are unaffected (a missing download is tolerated silently).
     """
     try:
-        import nltk
+        from src.core.summarize import install_nltk_data
     except Exception:
         return
 
     def _worker():
         try:
-            for pkg in ("punkt_tab", "punkt"):
-                try:
-                    nltk.data.find(f"tokenizers/{pkg}")
-                except LookupError:
-                    nltk.download(pkg, quiet=True)
+            install_nltk_data()
         except Exception as e:
             logger.warning(f"NLTK data installation skipped: {e}")
 

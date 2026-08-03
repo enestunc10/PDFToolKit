@@ -6,6 +6,7 @@ from sumy.utils import get_stop_words
 from pypdf import PdfReader
 import nltk
 import logging
+import threading
 from src.core.safety import (
     MAX_PDF_PAGES,
     MAX_SUMMARY_TEXT_CHARS,
@@ -16,20 +17,58 @@ from src.core.safety import (
 
 logger = logging.getLogger(__name__)
 
+# The startup installer (app.py) and the summarizer share this lock so a
+# background install and an on-demand check never race: a summarize request
+# issued while the install is still running waits for it to finish instead of
+# reporting the data as missing. A timeout bounds the wait so a stalled
+# download cannot freeze the summarizer.
+_NLTK_DOWNLOAD_LOCK = threading.Lock()
+_NLTK_REQUIRED_PACKAGES = ("punkt_tab", "punkt")
+
+
+def _find_missing_nltk_packages():
+    """Return the list of required NLTK packages that are not installed yet."""
+    missing = []
+    for pkg in _NLTK_REQUIRED_PACKAGES:
+        try:
+            nltk.data.find(f"tokenizers/{pkg}")
+        except LookupError:
+            missing.append(pkg)
+    return missing
+
+
+def install_nltk_data():
+    """
+    Best-effort, serialized installation of the NLTK tokenizer data needed by
+    the summarizer. Already-installed packages are skipped. Intended for the
+    startup background thread (app.py).
+    """
+    with _NLTK_DOWNLOAD_LOCK:
+        for pkg in _find_missing_nltk_packages():
+            nltk.download(pkg, quiet=True)
+
+
 def ensure_nltk_data():
     """
-    Checks for required NLTK data without downloading at runtime.
+    Ensure the required NLTK data is present before summarizing.
+
+    If a background installation is still in progress, waits (bounded) for it
+    to finish and re-checks, so a summary requested moments after startup does
+    not spuriously fail with a "missing data" error.
     """
-    missing = []
-    try:
-        nltk.data.find('tokenizers/punkt')
-    except LookupError:
-        missing.append("punkt")
-        
-    try:
-        nltk.data.find('tokenizers/punkt_tab')
-    except LookupError:
-        missing.append("punkt_tab")
+    if not _find_missing_nltk_packages():
+        return
+
+    # Wait (bounded) for a background install to finish before re-checking.
+    # Timeout of 60s prevents a stalled download from freezing the summarizer.
+    acquired = _NLTK_DOWNLOAD_LOCK.acquire(timeout=60)
+    if acquired:
+        try:
+            missing = _find_missing_nltk_packages()
+        finally:
+            _NLTK_DOWNLOAD_LOCK.release()
+    else:
+        missing = _find_missing_nltk_packages()
 
     if missing:
         raise RuntimeError(
