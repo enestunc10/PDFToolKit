@@ -403,8 +403,14 @@ class PDFDocumentEngine:
         """
         clean_input = validate_pdf_input(input_path)
         clean_dir = normalize_path(output_dir)
-        if clean_dir:
-            os.makedirs(clean_dir, exist_ok=True)
+        # normalize_path("") collapses to "." (the CWD), so a blank/whitespace
+        # output_dir must be rejected rather than silently writing split parts
+        # into the current working directory.
+        if not clean_dir or os.path.normpath(clean_dir) == os.curdir:
+            raise ValueError(
+                "Çıktı dizini boş. Bölünen dosyaların kaydedileceği bir klasör seçin."
+            )
+        os.makedirs(clean_dir, exist_ok=True)
         base_name = os.path.splitext(os.path.basename(clean_input))[0]
 
         if metadata_policy is None:

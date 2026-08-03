@@ -396,7 +396,7 @@ const App = {
   async setSplitFile(path) {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
     this.state.splitFile = path;
-    await this.renderSelectedFileBox('split', path, 'selectSplitFile');
+    await this.renderSelectedFileBox('split', path, 'selectSplitFile', () => this.state.splitFile === path);
     document.getElementById('card-split-opts').style.display = 'block';
   },
 
@@ -745,7 +745,7 @@ const App = {
   async setTableFile(path) {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
     this.state.tableFile = path;
-    await this.renderSelectedFileBox('table', path, 'selectTableFile');
+    await this.renderSelectedFileBox('table', path, 'selectTableFile', () => this.state.tableFile === path);
     document.getElementById('card-table-opts').style.display = 'block';
   },
 
@@ -786,7 +786,7 @@ const App = {
   async setSummaryFile(path) {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
     this.state.summaryFile = path;
-    await this.renderSelectedFileBox('summary', path, 'selectSummaryFile');
+    await this.renderSelectedFileBox('summary', path, 'selectSummaryFile', () => this.state.summaryFile === path);
     document.getElementById('card-summary-opts').style.display = 'block';
   },
 
@@ -855,7 +855,7 @@ const App = {
   async setCompressFile(path) {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
     this.state.compressFile = path;
-    await this.renderSelectedFileBox('compress', path, 'selectCompressFile');
+    await this.renderSelectedFileBox('compress', path, 'selectCompressFile', () => this.state.compressFile === path);
     document.getElementById('card-compress-opts').style.display = 'block';
   },
 
@@ -896,7 +896,7 @@ const App = {
   async setWatermarkFile(path) {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
     this.state.watermarkFile = path;
-    await this.renderSelectedFileBox('watermark', path, 'selectWatermarkFile');
+    await this.renderSelectedFileBox('watermark', path, 'selectWatermarkFile', () => this.state.watermarkFile === path);
     document.getElementById('card-watermark-opts').style.display = 'block';
   },
 
