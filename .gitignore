@@ -50,8 +50,7 @@ test_input.pdf
 watermark_only.pdf
 
 # Test scripts & suite
-test_all_modules.py
-test_functional.py
+test_*.py
 tests/
 
 # Logs
