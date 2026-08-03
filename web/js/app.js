@@ -332,16 +332,74 @@ const App = {
       const safeFilePath = this.escapeHTML(file);
       const div = document.createElement('div');
       div.className = 'file-item';
+      div.draggable = true;
+      div.dataset.index = index;
+
       div.innerHTML = `
         <div class="file-info">
+          <div class="drag-handle" title="Reorder">⋮⋮</div>
           <div class="file-icon">PDF</div>
           <div class="file-details">
             <h4>${safeFileName}</h4>
             <p>${safeFilePath}</p>
           </div>
         </div>
-        <button class="btn btn-danger btn-sm" onclick="App.removeMergeFile(${index})">${removeBtnText}</button>
+        <div class="file-item-actions">
+          <button class="btn btn-danger btn-sm" onclick="App.removeMergeFile(${index})">${removeBtnText}</button>
+        </div>
       `;
+
+      div.addEventListener('dragstart', (e) => {
+        this._draggedMergeIndex = index;
+        e.dataTransfer.effectAllowed = 'move';
+        try {
+          e.dataTransfer.setData('text/plain', index.toString());
+        } catch (err) {}
+        div.classList.add('dragging');
+      });
+
+      div.addEventListener('dragend', () => {
+        this._draggedMergeIndex = null;
+        container.querySelectorAll('.file-item').forEach(c => {
+          c.classList.remove('dragging', 'drag-over');
+        });
+      });
+
+      div.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'move';
+        div.classList.add('drag-over');
+      });
+
+      div.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        div.classList.add('drag-over');
+      });
+
+      div.addEventListener('dragleave', () => {
+        div.classList.remove('drag-over');
+      });
+
+      div.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        div.classList.remove('drag-over');
+
+        let fromIndex = this._draggedMergeIndex;
+        if (fromIndex === null || fromIndex === undefined) {
+          const rawIndex = e.dataTransfer.getData('text/plain');
+          fromIndex = parseInt(rawIndex, 10);
+        }
+
+        const toIndex = index;
+        if (!isNaN(fromIndex) && fromIndex >= 0 && fromIndex < this.state.mergeFiles.length && fromIndex !== toIndex) {
+          const item = this.state.mergeFiles.splice(fromIndex, 1)[0];
+          this.state.mergeFiles.splice(toIndex, 0, item);
+          this.renderMergeList();
+        }
+      });
+
       container.appendChild(div);
     });
   },
@@ -720,16 +778,74 @@ const App = {
       const safeFilePath = this.escapeHTML(file);
       const div = document.createElement('div');
       div.className = 'file-item';
+      div.draggable = true;
+      div.dataset.index = index;
+
       div.innerHTML = `
         <div class="file-info">
+          <div class="drag-handle" title="Reorder">⋮⋮</div>
           <div class="file-icon">IMG</div>
           <div class="file-details">
             <h4>${safeFileName}</h4>
             <p>${safeFilePath}</p>
           </div>
         </div>
-        <button class="btn btn-danger btn-sm" onclick="App.removeImg2PdfFile(${index})">${removeBtnText}</button>
+        <div class="file-item-actions">
+          <button class="btn btn-danger btn-sm" onclick="App.removeImg2PdfFile(${index})">${removeBtnText}</button>
+        </div>
       `;
+
+      div.addEventListener('dragstart', (e) => {
+        this._draggedImg2PdfIndex = index;
+        e.dataTransfer.effectAllowed = 'move';
+        try {
+          e.dataTransfer.setData('text/plain', index.toString());
+        } catch (err) {}
+        div.classList.add('dragging');
+      });
+
+      div.addEventListener('dragend', () => {
+        this._draggedImg2PdfIndex = null;
+        container.querySelectorAll('.file-item').forEach(c => {
+          c.classList.remove('dragging', 'drag-over');
+        });
+      });
+
+      div.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'move';
+        div.classList.add('drag-over');
+      });
+
+      div.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        div.classList.add('drag-over');
+      });
+
+      div.addEventListener('dragleave', () => {
+        div.classList.remove('drag-over');
+      });
+
+      div.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        div.classList.remove('drag-over');
+
+        let fromIndex = this._draggedImg2PdfIndex;
+        if (fromIndex === null || fromIndex === undefined) {
+          const rawIndex = e.dataTransfer.getData('text/plain');
+          fromIndex = parseInt(rawIndex, 10);
+        }
+
+        const toIndex = index;
+        if (!isNaN(fromIndex) && fromIndex >= 0 && fromIndex < this.state.img2pdfFiles.length && fromIndex !== toIndex) {
+          const item = this.state.img2pdfFiles.splice(fromIndex, 1)[0];
+          this.state.img2pdfFiles.splice(toIndex, 0, item);
+          this.renderImg2PdfList();
+        }
+      });
+
       container.appendChild(div);
     });
   },

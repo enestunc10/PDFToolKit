@@ -509,16 +509,56 @@ body {
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-xs);
   transition: all var(--transition-fast);
+  cursor: grab;
+  user-select: none;
+}
+
+.file-item:active {
+  cursor: grabbing;
+}
+
+.file-item.dragging {
+  opacity: 0.4;
+  border: 2px dashed var(--primary);
+  background: var(--bg-hover);
+}
+
+.file-item.drag-over {
+  border: 2px solid var(--primary);
+  box-shadow: 0 0 10px rgba(99, 102, 241, 0.3);
+  transform: translateY(-2px);
 }
 
 .file-item:hover {
-  border-color: var(--border-dashed);
+  border-color: var(--primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.drag-handle {
+  font-size: 16px;
+  color: var(--text-muted);
+  cursor: grab;
+  margin-right: 4px;
+  user-select: none;
+  opacity: 0.5;
+  transition: opacity var(--transition-fast), color var(--transition-fast);
+  line-height: 1;
+}
+
+.file-item:hover .drag-handle {
+  opacity: 1;
+  color: var(--primary);
 }
 
 .file-info {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.file-item-actions {
+  pointer-events: auto;
 }
 
 .file-icon {
