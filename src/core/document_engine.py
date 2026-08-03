@@ -67,6 +67,84 @@ def _rotation_about_center(angle_deg, cx, cy):
     ))
 
 
+def _sanitize_page_resources(page, reader_pdf=None):
+    """
+    Sanitize and repair malformed PDF page resources, annotations, and indirect object references.
+    Prevents pypdf's merge_page from throwing AttributeError ('NoneType' object has no attribute 'get_object')
+    or TypeError when processing PDFs with corrupted or missing resource structures.
+    """
+    from pypdf.generic import DictionaryObject, NullObject, IndirectObject, NameObject, ArrayObject
+
+    def _fix_indirect(obj):
+        if isinstance(obj, IndirectObject) and getattr(obj, 'pdf', None) is None and reader_pdf is not None:
+            obj.pdf = reader_pdf
+
+    # 1. Sanitize /Resources
+    try:
+        if NameObject('/Resources') not in page:
+            page[NameObject('/Resources')] = DictionaryObject()
+        else:
+            res_val = page.raw_get(NameObject('/Resources'))
+            _fix_indirect(res_val)
+            try:
+                res_obj = page[NameObject('/Resources')].get_object()
+            except Exception:
+                res_obj = None
+
+            if res_obj is None or isinstance(res_obj, NullObject) or not isinstance(res_obj, DictionaryObject):
+                page[NameObject('/Resources')] = DictionaryObject()
+            else:
+                for sub_key in ('/ExtGState', '/ColorSpace', '/Pattern', '/Shading', '/XObject', '/Font', '/Properties'):
+                    nk = NameObject(sub_key)
+                    if nk in res_obj:
+                        sub_val = res_obj.raw_get(nk)
+                        _fix_indirect(sub_val)
+                        try:
+                            resolved = res_obj[nk].get_object()
+                        except Exception:
+                            resolved = None
+                        if resolved is None or isinstance(resolved, NullObject) or not isinstance(resolved, DictionaryObject):
+                            res_obj[nk] = DictionaryObject()
+
+                proc_k = NameObject('/ProcSet')
+                if proc_k in res_obj:
+                    proc_val = res_obj.raw_get(proc_k)
+                    _fix_indirect(proc_val)
+                    try:
+                        resolved_proc = res_obj[proc_k].get_object()
+                    except Exception:
+                        resolved_proc = None
+                    if resolved_proc is None or isinstance(resolved_proc, NullObject) or not isinstance(resolved_proc, ArrayObject):
+                        res_obj[proc_k] = ArrayObject()
+    except Exception:
+        page[NameObject('/Resources')] = DictionaryObject()
+
+    # 2. Sanitize /Annots
+    try:
+        annots_k = NameObject('/Annots')
+        if annots_k in page:
+            ann_val = page.raw_get(annots_k)
+            _fix_indirect(ann_val)
+            try:
+                ann_obj = page[annots_k].get_object()
+            except Exception:
+                ann_obj = None
+            if ann_obj is None or isinstance(ann_obj, NullObject) or not isinstance(ann_obj, ArrayObject):
+                page[annots_k] = ArrayObject()
+            else:
+                clean_annots = ArrayObject()
+                for item in ann_obj:
+                    _fix_indirect(item)
+                    try:
+                        item_obj = item.get_object() if hasattr(item, 'get_object') else item
+                        if item_obj is not None and not isinstance(item_obj, NullObject):
+                            clean_annots.append(item)
+                    except Exception:
+                        pass
+                page[annots_k] = clean_annots
+    except Exception:
+        page[NameObject('/Annots')] = ArrayObject()
+
 
 class MetadataPolicy:
     """Encapsulates metadata handling strategy for PDF operations."""
@@ -217,6 +295,9 @@ class PDFDocumentEngine:
                 # Apply watermark if requested
                 if watermark_config:
                     from src.core.pdf_watermark import create_watermark_pdf
+                    from pypdf.generic import DictionaryObject, NameObject
+
+                    _sanitize_page_resources(page, reader_pdf=reader)
 
                     media_box = page.mediabox
                     ll_x = float(media_box.lower_left[0])
@@ -252,12 +333,13 @@ class PDFDocumentEngine:
                         )
                     if ll_x != 0 or ll_y != 0:
                         wm_page.add_transformation(Transformation().translate(ll_x, ll_y))
-                    page.merge_page(wm_page)
+                    try:
+                        page.merge_page(wm_page)
+                    except Exception as e:
+                        logger.warning("Filigran birleştirilirken sayfa kaynaklarında hata oluştu (%s), kaynaklar sıfırlanıp tekrar deneniyor", e)
+                        page[NameObject('/Resources')] = DictionaryObject()
+                        page.merge_page(wm_page)
 
-            # Apply metadata policy
-            metadata_policy.apply(reader, writer)
-
-            # Stage the transform output to a unique temporary sibling that
             # keeps a .pdf extension (compress_pdf/compress_pdf_rasterize
             # re-validate the input extension). The user-chosen output path is
             # only touched on success: if the transform fails, a pre-existing

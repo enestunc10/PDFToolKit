@@ -103,6 +103,9 @@ def _friendly_pdf_error(exc, fallback):
         "invalid pdf",
         "startxref",
         "malformed pdf",
+        "get_object",
+        "nonetype",
+        "has no attribute",
     )):
         return "PDF dosyası okunamadı: dosya bozuk, eksik veya desteklenmeyen bir PDF olabilir."
     return fallback
