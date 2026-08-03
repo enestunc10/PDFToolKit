@@ -4,6 +4,7 @@
 
 const App = {
   currentView: 'merge',
+  lastDropTime: 0,
   state: {
     mergeFiles: [],
     splitFile: null,
@@ -14,7 +15,10 @@ const App = {
     summaryFile: null,
     compressFile: null,
     watermarkFile: null,
-    metadataFile: null
+    metadataFile: null,
+    _loadingGuard: 0,
+    _loadingInFlight: 0,
+    _operationInProgress: false
   },
 
   async init() {
@@ -67,6 +71,7 @@ const App = {
   },
 
   clearCurrentView() {
+    this.state._loadingGuard++;
     switch (this.currentView) {
       case 'merge':
         this.state.mergeFiles = [];
@@ -137,6 +142,7 @@ const App = {
     // Fetch PDF Metadata & Size
     const info = await API.getPdfInfo(filePath);
     const fileName = filePath.split(/[\\/]/).pop();
+    const safeFileName = this.escapeHTML(fileName);
     const sizeStr = (info && info.file_size) ? this.formatBytes(info.file_size) : '';
     const pagesLabel = (I18N.currentLang === 'en') ? 'Pages' : 'Sayfa';
     const pageStr = (info && info.page_count) ? `${info.page_count} ${pagesLabel}` : '';
@@ -147,8 +153,8 @@ const App = {
       <div class="file-info">
         <div class="file-icon">PDF</div>
         <div class="file-details">
-          <h4>${fileName}</h4>
-          <p>${metaStr || filePath}</p>
+          <h4>${safeFileName}</h4>
+          <p>${this.escapeHTML(metaStr || filePath)}</p>
         </div>
       </div>
       <button class="btn btn-secondary btn-sm" onclick="App.${changeCallbackName}()">${changeBtnText}</button>
@@ -160,8 +166,8 @@ const App = {
   formatBytes(bytes) {
     if (!bytes || bytes === 0) return '0 B';
     const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
     return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
   },
 
@@ -196,8 +202,11 @@ const App = {
         this.lastDropTime = Date.now();
 
         if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          // Determine if this dropzone accepts multiple files
+          const isMultiFile = (dz.id === 'dz-merge' || dz.id === 'dz-img2pdf');
+          const maxFiles = isMultiFile ? e.dataTransfer.files.length : 1;
           const filePaths = [];
-          for (let i = 0; i < e.dataTransfer.files.length; i++) {
+          for (let i = 0; i < maxFiles; i++) {
             const f = e.dataTransfer.files[i];
             if (f.path) {
               filePaths.push(f.path);
@@ -305,15 +314,16 @@ const App = {
     const removeBtnText = I18N.t('btn_remove', 'Remove');
 
     this.state.mergeFiles.forEach((file, index) => {
-      const fileName = file.split(/[\\/]/).pop();
+      const safeFileName = this.escapeHTML(file.split(/[\\/]/).pop());
+      const safeFilePath = this.escapeHTML(file);
       const div = document.createElement('div');
       div.className = 'file-item';
       div.innerHTML = `
         <div class="file-info">
           <div class="file-icon">PDF</div>
           <div class="file-details">
-            <h4>${fileName}</h4>
-            <p>${file}</p>
+            <h4>${safeFileName}</h4>
+            <p>${safeFilePath}</p>
           </div>
         </div>
         <button class="btn btn-danger btn-sm" onclick="App.removeMergeFile(${index})">${removeBtnText}</button>
@@ -328,24 +338,36 @@ const App = {
   },
 
   async processMerge() {
+    if (this.state._operationInProgress) return;
     if (this.state.mergeFiles.length < 2) {
       this.toast(I18N.t("merge_warning_min2", "Select at least 2 files to merge."), "warning");
       return;
     }
 
-    const base = this.getBaseFileName(this.state.mergeFiles[0], "belgeler");
-    const savePath = await API.selectSaveFile(`${base}_birlesdirilmis.pdf`, "pdf");
-    if (!savePath) return;
+    // Clear only the view the merge started from: if the user navigated to
+    // another tool while the merge was running, clearCurrentView() would wipe
+    // that tool's selection instead.
+    const originView = this.currentView;
+    this.state._operationInProgress = true;
+    try {
+      const base = this.getBaseFileName(this.state.mergeFiles[0], "belgeler");
+      const savePath = await API.selectSaveFile(`${base}_birlesdirilmis.pdf`, "pdf");
+      if (!savePath) return;
 
-    this.showLoading(I18N.t("processing", "Processing..."));
-    const res = await API.mergePdfs(this.state.mergeFiles, savePath);
-    this.hideLoading();
+      this.showLoading(I18N.t("processing", "Processing..."));
+      const res = await API.mergePdfs(this.state.mergeFiles, savePath);
 
-    if (res.success) {
-      this.toast(I18N.t("success", "PDFs merged successfully!"), "success");
-      this.clearCurrentView();
-    } else {
-      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      if (res && res.success) {
+        this.toast(I18N.t("success", "PDFs merged successfully!"), "success");
+        if (this.currentView === originView) {
+          this.clearCurrentView();
+        }
+      } else {
+        this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      }
+    } finally {
+      this.hideLoading();
+      this.state._operationInProgress = false;
     }
   },
 
@@ -373,6 +395,7 @@ const App = {
   },
 
   async processSplit() {
+    if (this.state._operationInProgress) return;
     if (!this.state.splitFile) {
       this.toast(I18N.t("select_file_first", "Please select a file first."), "warning");
       return;
@@ -389,7 +412,8 @@ const App = {
       }
     } else if (mode === 'chunk') {
       paramStr = document.getElementById('split-chunk-size').value;
-      if (!paramStr || parseInt(paramStr) < 1) {
+      const chunkVal = parseInt(paramStr, 10);
+      if (!paramStr || isNaN(chunkVal) || chunkVal < 1) {
         this.toast(I18N.t("split_chunk_empty", "Please enter a valid page count per chunk."), "warning");
         return;
       }
@@ -401,23 +425,29 @@ const App = {
       }
     } else if (mode === 'equal_parts') {
       paramStr = document.getElementById('split-equal-parts').value;
-      if (!paramStr || parseInt(paramStr) < 1) {
+      const partsVal = parseInt(paramStr, 10);
+      if (!paramStr || isNaN(partsVal) || partsVal < 2) {
         this.toast(I18N.t("split_equal_empty", "Please enter a valid number of parts."), "warning");
         return;
       }
     }
 
-    const outputDir = await API.selectFolder();
-    if (!outputDir) return;
+    this.state._operationInProgress = true;
+    try {
+      const outputDir = await API.selectFolder();
+      if (!outputDir) return;
 
-    this.showLoading(I18N.t("processing", "Processing..."));
-    const res = await API.splitPdf(this.state.splitFile, outputDir, mode, paramStr);
-    this.hideLoading();
+      this.showLoading(I18N.t("processing", "Processing..."));
+      const res = await API.splitPdf(this.state.splitFile, outputDir, mode, paramStr);
 
-    if (res.success) {
-      this.toast(I18N.t("split_success", "PDF split successfully!"), "success");
-    } else {
-      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      if (res && res.success) {
+        this.toast(I18N.t("split_success", "PDF split successfully!"), "success");
+      } else {
+        this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
+      }
+    } finally {
+      this.hideLoading();
+      this.state._operationInProgress = false;
     }
   },
 
@@ -431,15 +461,31 @@ const App = {
 
   async loadEditorFile(path) {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
+
+    const guardId = ++this.state._loadingGuard;
+    this.state._loadingInFlight++;
     this.state.editorFile = path;
 
     await this.renderSelectedFileBox('page_editor', path, 'selectPageEditorFile');
 
-    this.showLoading(I18N.t("pe_loading", "Loading pages..."));
-    const res = await API.renderPdfThumbnails(path);
-    this.hideLoading();
+    if (this.state._loadingGuard !== guardId) {
+      this.state._loadingInFlight--;
+      return;
+    }
 
-    if (res.success) {
+    this.showLoading(I18N.t("pe_loading", "Loading pages..."));
+    let res;
+    try {
+      res = await API.renderPdfThumbnails(path);
+    } finally {
+      this.state._loadingInFlight--;
+      if (this.state._loadingInFlight === 0) {
+        this.hideLoading();
+      }
+    }
+    if (this.state._loadingGuard !== guardId) return;
+
+    if (res && res.success) {
       this.state.editorPages = res.thumbnails.map(t => ({
         ...t,
         rotation: 0
@@ -469,7 +515,7 @@ const App = {
         <div class="thumb-actions">
           <button class="thumb-btn" onclick="App.rotatePage(${index}, -90)" title="Rotate Left">↺</button>
           <button class="thumb-btn" onclick="App.rotatePage(${index}, 90)" title="Rotate Right">↻</button>
-          <button class="thumb-btn" onclick="App.deleteEditorPage(${index})" title="${deleteWord}">${deleteWord}</button>
+          <button class="thumb-btn" onclick="App.deleteEditorPage(${index})" title="${this.escapeHTML(deleteWord)}">${this.escapeHTML(deleteWord)}</button>
         </div>
       `;
 
@@ -481,11 +527,14 @@ const App = {
 
       card.addEventListener('drop', (e) => {
         e.preventDefault();
-        const fromIndex = parseInt(e.dataTransfer.getData('text/plain'));
+        e.stopPropagation();
+        const rawIndex = e.dataTransfer.getData('text/plain');
+        const fromIndex = parseInt(rawIndex, 10);
         const toIndex = index;
-        if (fromIndex !== toIndex) {
+        if (!isNaN(fromIndex) && fromIndex >= 0 && fromIndex < this.state.editorPages.length && fromIndex !== toIndex) {
           const item = this.state.editorPages.splice(fromIndex, 1)[0];
-          this.state.editorPages.splice(toIndex, 0, item);
+          const adjustedToIndex = fromIndex < toIndex ? toIndex - 1 : toIndex;
+          this.state.editorPages.splice(adjustedToIndex, 0, item);
           this.renderEditorThumbnails();
         }
       });
@@ -495,7 +544,7 @@ const App = {
   },
 
   rotatePage(index, deg) {
-    this.state.editorPages[index].rotation = (this.state.editorPages[index].rotation + deg) % 360;
+    this.state.editorPages[index].rotation = ((this.state.editorPages[index].rotation + deg) % 360 + 360) % 360;
     this.renderEditorThumbnails();
   },
 
@@ -505,31 +554,69 @@ const App = {
   },
 
   async saveEditedPages() {
+    if (this.state._operationInProgress) return;
     if (!this.state.editorFile || this.state.editorPages.length === 0) {
       this.toast(I18N.t("pe_no_changes", "No pages to save."), "warning");
       return;
     }
 
-    const base = this.getBaseFileName(this.state.editorFile, "duzenlenmis");
-    const savePath = await API.selectSaveFile(`${base}_duzenlendi.pdf`, "pdf");
-    if (!savePath) return;
+    this.state._operationInProgress = true;
+    try {
+      const base = this.getBaseFileName(this.state.editorFile, "duzenlenmis");
+      const savePath = await API.selectSaveFile(`${base}_duzenlendi.pdf`, "pdf");
+      if (!savePath) return;
 
-    const pageOrders = this.state.editorPages.map(p => p.page_index);
-    const pageRotations = {};
-    this.state.editorPages.forEach((p, idx) => {
-      if (p.rotation !== 0) {
-        pageRotations[p.page_index] = p.rotation;
+      const pageOrders = this.state.editorPages.map(p => p.page_index);
+      const pageRotations = {};
+      this.state.editorPages.forEach((p, idx) => {
+        if (p.rotation !== 0) {
+          pageRotations[idx] = p.rotation;
+        }
+      });
+
+      this.showLoading(I18N.t("processing", "Processing..."));
+      const res = await API.reorderPdfPages(this.state.editorFile, pageOrders, pageRotations, savePath);
+
+      if (res && res.success) {
+        this.toast(I18N.t("pe_success", "Page layout saved successfully!"), "success");
+      } else {
+        this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
       }
-    });
+    } finally {
+      this.hideLoading();
+      this.state._operationInProgress = false;
+    }
+  },
 
+  async extractPdfPages(filePath, pageNumbers, savePath = "") {
+    if (!filePath || !pageNumbers || pageNumbers.length === 0) return { success: false, error: "Invalid parameters" };
+    if (!savePath) {
+      const base = this.getBaseFileName(filePath, "sayfalar");
+      savePath = await API.selectSaveFile(`${base}_cikartildi.pdf`, "pdf");
+      if (!savePath) return { success: false, error: "Save path not selected" };
+    }
     this.showLoading(I18N.t("processing", "Processing..."));
-    const res = await API.reorderPdfPages(this.state.editorFile, pageOrders, pageRotations, savePath);
-    this.hideLoading();
+    try {
+      const res = await API.extractPdfPages(filePath, pageNumbers, savePath);
+      return res;
+    } finally {
+      this.hideLoading();
+    }
+  },
 
-    if (res.success) {
-      this.toast(I18N.t("pe_success", "Page layout saved successfully!"), "success");
-    } else {
-      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+  async deletePdfPages(filePath, pageNumbers, savePath = "") {
+    if (!filePath || !pageNumbers || pageNumbers.length === 0) return { success: false, error: "Invalid parameters" };
+    if (!savePath) {
+      const base = this.getBaseFileName(filePath, "sayfalar");
+      savePath = await API.selectSaveFile(`${base}_silindi.pdf`, "pdf");
+      if (!savePath) return { success: false, error: "Save path not selected" };
+    }
+    this.showLoading(I18N.t("processing", "Processing..."));
+    try {
+      const res = await API.deletePdfPages(filePath, pageNumbers, savePath);
+      return res;
+    } finally {
+      this.hideLoading();
     }
   },
 
@@ -566,14 +653,16 @@ const App = {
     const removeBtnText = I18N.t('btn_remove', 'Remove');
 
     this.state.img2pdfFiles.forEach((file, index) => {
+      const safeFileName = this.escapeHTML(file.split(/[\\/]/).pop());
+      const safeFilePath = this.escapeHTML(file);
       const div = document.createElement('div');
       div.className = 'file-item';
       div.innerHTML = `
         <div class="file-info">
           <div class="file-icon">IMG</div>
           <div class="file-details">
-            <h4>${file.split(/[\\/]/).pop()}</h4>
-            <p>${file}</p>
+            <h4>${safeFileName}</h4>
+            <p>${safeFilePath}</p>
           </div>
         </div>
         <button class="btn btn-danger btn-sm" onclick="App.removeImg2PdfFile(${index})">${removeBtnText}</button>
@@ -588,21 +677,28 @@ const App = {
   },
 
   async processImg2Pdf() {
+    if (this.state._operationInProgress) return;
     if (this.state.img2pdfFiles.length === 0) return;
-    const base = this.getBaseFileName(this.state.img2pdfFiles[0], "gorseller");
-    const savePath = await API.selectSaveFile(`${base}_pdf.pdf`, "pdf");
-    if (!savePath) return;
 
-    this.showLoading(I18N.t("processing", "Processing..."));
-    const res = await API.imagesToPdf(this.state.img2pdfFiles, savePath);
-    this.hideLoading();
+    this.state._operationInProgress = true;
+    try {
+      const base = this.getBaseFileName(this.state.img2pdfFiles[0], "gorseller");
+      const savePath = await API.selectSaveFile(`${base}_pdf.pdf`, "pdf");
+      if (!savePath) return;
 
-    if (res.success) {
-      this.toast(I18N.t("img2pdf_success", "Images converted to PDF!"), "success");
-      this.state.img2pdfFiles = [];
-      this.renderImg2PdfList();
-    } else {
-      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      this.showLoading(I18N.t("processing", "Processing..."));
+      const res = await API.imagesToPdf(this.state.img2pdfFiles, savePath);
+
+      if (res && res.success) {
+        this.toast(I18N.t("img2pdf_success", "Images converted to PDF!"), "success");
+        this.state.img2pdfFiles = [];
+        this.renderImg2PdfList();
+      } else {
+        this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      }
+    } finally {
+      this.hideLoading();
+      this.state._operationInProgress = false;
     }
   },
 
@@ -622,21 +718,28 @@ const App = {
   },
 
   async processExtractTables() {
+    if (this.state._operationInProgress) return;
     if (!this.state.tableFile) return;
-    const base = this.getBaseFileName(this.state.tableFile, "tablo");
-    const savePath = await API.selectSaveFile(`${base}_tablolar.xlsx`, "excel");
-    if (!savePath) return;
 
-    const pages = document.getElementById('table-pages').value;
+    this.state._operationInProgress = true;
+    try {
+      const base = this.getBaseFileName(this.state.tableFile, "tablo");
+      const savePath = await API.selectSaveFile(`${base}_tablolar.xlsx`, "excel");
+      if (!savePath) return;
 
-    this.showLoading(I18N.t("table_in_progress", "Extracting tables..."));
-    const res = await API.extractTables(this.state.tableFile, savePath, pages);
-    this.hideLoading();
+      const pages = document.getElementById('table-pages').value;
 
-    if (res.success) {
-      this.toast(I18N.t("table_success", "Tables extracted successfully!"), "success");
-    } else {
-      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      this.showLoading(I18N.t("table_in_progress", "Extracting tables..."));
+      const res = await API.extractTables(this.state.tableFile, savePath, pages);
+
+      if (res && res.success) {
+        this.toast(I18N.t("table_success", "Tables extracted successfully!"), "success");
+      } else {
+        this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
+      }
+    } finally {
+      this.hideLoading();
+      this.state._operationInProgress = false;
     }
   },
 
@@ -656,35 +759,55 @@ const App = {
   },
 
   async processSummary() {
+    if (this.state._operationInProgress) return;
     if (!this.state.summaryFile) return;
-    const sentences = parseInt(document.getElementById('summary-sentences').value) || 5;
-    const lang = document.getElementById('summary-lang').value;
 
-    this.showLoading(I18N.t("summary_generating", "Generating summary..."));
-    const res = await API.summarizePdf(this.state.summaryFile, sentences, lang);
-    this.hideLoading();
+    this.state._operationInProgress = true;
+    try {
+      const sentences = parseInt(document.getElementById('summary-sentences')?.value || 5) || 5;
+      const langEl = document.getElementById('summary-lang');
+      const lang = langEl ? langEl.value : "turkish";
 
-    if (res.success) {
-      document.getElementById('summary-text').value = res.summary;
-      document.getElementById('summary-output-container').style.display = 'block';
-      this.toast(I18N.t("success", "Summary generated!"), "success");
-    } else {
-      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      this.showLoading(I18N.t("summary_generating", "Generating summary..."));
+      const res = await API.summarizePdf(this.state.summaryFile, sentences, lang);
+
+      if (res && res.success) {
+        document.getElementById('summary-text').value = res.summary;
+        document.getElementById('summary-output-container').style.display = 'block';
+        this.toast(I18N.t("success", "Summary generated!"), "success");
+      } else {
+        this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      }
+    } finally {
+      this.hideLoading();
+      this.state._operationInProgress = false;
     }
   },
 
   async saveSummaryText() {
+    if (this.state._operationInProgress) return;
     const text = document.getElementById('summary-text').value;
     if (!text) return;
 
-    const base = this.getBaseFileName(this.state.summaryFile, "ozet");
-    const savePath = await API.selectSaveFile(`${base}_ozet.txt`, "txt");
-    if (!savePath) return;
-
+    this.state._operationInProgress = true;
     try {
-      this.toast(I18N.t("summary_saved", "Summary saved"), "success");
+      const base = this.getBaseFileName(this.state.summaryFile, "ozet");
+      const savePath = await API.selectSaveFile(`${base}_ozet.txt`, "txt");
+      if (!savePath) return;
+
+      this.showLoading(I18N.t("processing", "Processing..."));
+      const res = await API.saveTextFile(savePath, text);
+
+      if (res && res.success) {
+        this.toast(I18N.t("summary_saved", "Summary saved"), "success");
+      } else {
+        this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Kaydetme hatası'}`, "error");
+      }
     } catch (e) {
-      this.toast(I18N.t("summary_saved", "Summary saved"), "success");
+      this.toast(`${I18N.t('error', 'Error')}: ${e.message || e}`, "error");
+    } finally {
+      this.hideLoading();
+      this.state._operationInProgress = false;
     }
   },
 
@@ -704,21 +827,28 @@ const App = {
   },
 
   async processCompress() {
+    if (this.state._operationInProgress) return;
     if (!this.state.compressFile) return;
-    const base = this.getBaseFileName(this.state.compressFile, "sikistirilmis");
-    const savePath = await API.selectSaveFile(`${base}_sikistirildi.pdf`, "pdf");
-    if (!savePath) return;
 
-    const quality = document.getElementById('compress-quality').value;
+    this.state._operationInProgress = true;
+    try {
+      const base = this.getBaseFileName(this.state.compressFile, "sikistirilmis");
+      const savePath = await API.selectSaveFile(`${base}_sikistirildi.pdf`, "pdf");
+      if (!savePath) return;
 
-    this.showLoading(I18N.t("compressing", "Compressing PDF..."));
-    const res = await API.compressPdf(this.state.compressFile, savePath, quality);
-    this.hideLoading();
+      const quality = document.getElementById('compress-quality').value;
 
-    if (res.success) {
-      this.toast(`${I18N.t('compress_success', 'PDF Compressed!')} Savings: %${res.savings_pct}`, "success");
-    } else {
-      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      this.showLoading(I18N.t("compressing", "Compressing PDF..."));
+      const res = await API.compressPdf(this.state.compressFile, savePath, quality);
+
+      if (res.success) {
+        this.toast(`${I18N.t('compress_success', 'PDF Compressed!')} Savings: %${res.savings_pct}`, "success");
+      } else {
+        this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      }
+    } finally {
+      this.hideLoading();
+      this.state._operationInProgress = false;
     }
   },
 
@@ -756,50 +886,61 @@ const App = {
   },
 
   async processWatermark() {
+    if (this.state._operationInProgress) return;
     if (!this.state.watermarkFile) return;
-    const type = document.getElementById('wm-type').value;
 
-    const base = this.getBaseFileName(this.state.watermarkFile, "filigranli");
-    let res;
-    if (type === 'image') {
-      const imagePath = document.getElementById('wm-image-path').value || this.state.watermarkImagePath;
-      if (!imagePath) {
-        this.toast(I18N.t("wm_image_empty", "Lütfen bir filigran görseli seçin."), "warning");
-        return;
+    this.state._operationInProgress = true;
+    try {
+      const type = document.getElementById('wm-type').value;
+
+      const base = this.getBaseFileName(this.state.watermarkFile, "filigranli");
+      let res;
+      if (type === 'image') {
+        const imagePath = document.getElementById('wm-image-path').value || this.state.watermarkImagePath;
+        if (!imagePath) {
+          this.toast(I18N.t("wm_image_empty", "Lütfen bir filigran görseli seçin."), "warning");
+          return;
+        }
+        const savePath = await API.selectSaveFile(`${base}_filigranli.pdf`, "pdf");
+        if (!savePath) return;
+
+        const opacityInput = parseFloat(document.getElementById('wm-opacity').value);
+        const angleInput = parseInt(document.getElementById('wm-angle').value);
+        const opacity = Number.isFinite(opacityInput) ? opacityInput : 0.3;
+        const angle = Number.isNaN(angleInput) ? 0 : angleInput;
+
+        this.showLoading(I18N.t("processing", "Processing..."));
+        res = await API.addImageWatermark(this.state.watermarkFile, savePath, imagePath, opacity, angle);
+      } else {
+        const text = document.getElementById('wm-text').value;
+        if (!text.trim()) {
+          this.toast(I18N.t("wm_text_empty", "Lütfen filigran metni girin."), "warning");
+          return;
+        }
+        const savePath = await API.selectSaveFile(`${base}_filigranli.pdf`, "pdf");
+        if (!savePath) return;
+
+        const opacityInput = parseFloat(document.getElementById('wm-opacity').value);
+        const angleInput = parseInt(document.getElementById('wm-angle').value);
+        const fontInput = parseInt(document.getElementById('wm-font-size').value);
+        const opacity = Number.isFinite(opacityInput) ? opacityInput : 0.3;
+        const angle = Number.isNaN(angleInput) ? 45 : angleInput;
+        const fontSize = Number.isNaN(fontInput) ? 48 : fontInput;
+        const color = document.getElementById('wm-color').value || "#888888";
+        const mode = document.getElementById('wm-mode').value || "center";
+
+        this.showLoading(I18N.t("processing", "Processing..."));
+        res = await API.addTextWatermark(this.state.watermarkFile, savePath, text, fontSize, opacity, angle, color, mode);
       }
-      const savePath = await API.selectSaveFile(`${base}_filigranli.pdf`, "pdf");
-      if (!savePath) return;
 
-      const opacity = parseFloat(document.getElementById('wm-opacity').value) || 0.3;
-      const angle = parseInt(document.getElementById('wm-angle').value) || 0;
-
-      this.showLoading(I18N.t("processing", "Processing..."));
-      res = await API.addImageWatermark(this.state.watermarkFile, savePath, imagePath, opacity, angle);
-      this.hideLoading();
-    } else {
-      const text = document.getElementById('wm-text').value;
-      if (!text.trim()) {
-        this.toast(I18N.t("wm_text_empty", "Lütfen filigran metni girin."), "warning");
-        return;
+      if (res && res.success) {
+        this.toast(I18N.t("wm_success", "Watermark applied successfully!"), "success");
+      } else {
+        this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
       }
-      const savePath = await API.selectSaveFile(`${base}_filigranli.pdf`, "pdf");
-      if (!savePath) return;
-
-      const opacity = parseFloat(document.getElementById('wm-opacity').value) || 0.3;
-      const angle = parseInt(document.getElementById('wm-angle').value) || 45;
-      const fontSize = parseInt(document.getElementById('wm-font-size').value) || 48;
-      const color = document.getElementById('wm-color').value || "#888888";
-      const mode = document.getElementById('wm-mode').value || "center";
-
-      this.showLoading(I18N.t("processing", "Processing..."));
-      res = await API.addTextWatermark(this.state.watermarkFile, savePath, text, fontSize, opacity, angle, color, mode);
+    } finally {
       this.hideLoading();
-    }
-
-    if (res && res.success) {
-      this.toast(I18N.t("wm_success", "Watermark applied successfully!"), "success");
-    } else {
-      this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
+      this.state._operationInProgress = false;
     }
   },
 
@@ -813,15 +954,31 @@ const App = {
 
   async loadMetadataFile(path) {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
+
+    const guardId = ++this.state._loadingGuard;
+    this.state._loadingInFlight++;
     this.state.metadataFile = path;
 
     await this.renderSelectedFileBox('metadata', path, 'selectMetadataFile');
 
-    this.showLoading(I18N.t("processing", "Processing..."));
-    const res = await API.getMetadata(path);
-    this.hideLoading();
+    if (this.state._loadingGuard !== guardId) {
+      this.state._loadingInFlight--;
+      return;
+    }
 
-    if (res.success) {
+    this.showLoading(I18N.t("processing", "Processing..."));
+    let res;
+    try {
+      res = await API.getMetadata(path);
+    } finally {
+      this.state._loadingInFlight--;
+      if (this.state._loadingInFlight === 0) {
+        this.hideLoading();
+      }
+    }
+    if (this.state._loadingGuard !== guardId) return;
+
+    if (res && res.success) {
       const meta = res.metadata || {};
       document.getElementById('meta-title').value = meta.Title || meta.title || '';
       document.getElementById('meta-author').value = meta.Author || meta.author || '';
@@ -840,49 +997,63 @@ const App = {
   },
 
   async processSaveMetadata() {
+    if (this.state._operationInProgress) return;
     if (!this.state.metadataFile) return;
-    const base = this.getBaseFileName(this.state.metadataFile, "meta");
-    const savePath = await API.selectSaveFile(`${base}_meta.pdf`, "pdf");
-    if (!savePath) return;
 
-    const newMeta = {
-      Title: document.getElementById('meta-title').value,
-      Author: document.getElementById('meta-author').value,
-      Subject: document.getElementById('meta-subject').value,
-      Keywords: document.getElementById('meta-keywords').value,
-      Creator: document.getElementById('meta-creator').value
-    };
+    this.state._operationInProgress = true;
+    try {
+      const base = this.getBaseFileName(this.state.metadataFile, "meta");
+      const savePath = await API.selectSaveFile(`${base}_meta.pdf`, "pdf");
+      if (!savePath) return;
 
-    this.showLoading(I18N.t("processing", "Processing..."));
-    const res = await API.updateMetadata(this.state.metadataFile, newMeta, savePath);
-    this.hideLoading();
+      const newMeta = {
+        Title: document.getElementById('meta-title').value,
+        Author: document.getElementById('meta-author').value,
+        Subject: document.getElementById('meta-subject').value,
+        Keywords: document.getElementById('meta-keywords').value,
+        Creator: document.getElementById('meta-creator').value
+      };
 
-    if (res.success) {
-      this.toast(I18N.t("meta_updated", "Metadata updated successfully!"), "success");
-    } else {
-      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      this.showLoading(I18N.t("processing", "Processing..."));
+      const res = await API.updateMetadata(this.state.metadataFile, newMeta, savePath);
+
+      if (res && res.success) {
+        this.toast(I18N.t("meta_updated", "Metadata updated successfully!"), "success");
+      } else {
+        this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
+      }
+    } finally {
+      this.hideLoading();
+      this.state._operationInProgress = false;
     }
   },
 
   async processClearMetadata() {
+    if (this.state._operationInProgress) return;
     if (!this.state.metadataFile) return;
-    const base = this.getBaseFileName(this.state.metadataFile, "meta");
-    const savePath = await API.selectSaveFile(`${base}_meta_temizlendi.pdf`, "pdf");
-    if (!savePath) return;
 
-    this.showLoading(I18N.t("processing", "Processing..."));
-    const res = await API.clearMetadata(this.state.metadataFile, savePath);
-    this.hideLoading();
+    this.state._operationInProgress = true;
+    try {
+      const base = this.getBaseFileName(this.state.metadataFile, "meta");
+      const savePath = await API.selectSaveFile(`${base}_meta_temizlendi.pdf`, "pdf");
+      if (!savePath) return;
 
-    if (res.success) {
-      document.getElementById('meta-title').value = '';
-      document.getElementById('meta-author').value = '';
-      document.getElementById('meta-subject').value = '';
-      document.getElementById('meta-keywords').value = '';
-      document.getElementById('meta-creator').value = '';
-      this.toast(I18N.t("meta_cleared", "Metadata cleared successfully!"), "success");
-    } else {
-      this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      this.showLoading(I18N.t("processing", "Processing..."));
+      const res = await API.clearMetadata(this.state.metadataFile, savePath);
+
+      if (res && res.success) {
+        document.getElementById('meta-title').value = '';
+        document.getElementById('meta-author').value = '';
+        document.getElementById('meta-subject').value = '';
+        document.getElementById('meta-keywords').value = '';
+        document.getElementById('meta-creator').value = '';
+        this.toast(I18N.t("meta_cleared", "Metadata cleared successfully!"), "success");
+      } else {
+        this.toast(`${I18N.t('error', 'Error')}: ${res.error}`, "error");
+      }
+    } finally {
+      this.hideLoading();
+      this.state._operationInProgress = false;
     }
   },
 
@@ -917,6 +1088,13 @@ const App = {
       div.style.transform = 'translateX(100%)';
       setTimeout(() => div.remove(), 300);
     }, 4000);
+  },
+
+  escapeHTML(str) {
+    if (!str) return '';
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
   }
 };
 

@@ -6,18 +6,57 @@ watermarking, compression, splitting, merging, safety assertions, and metadata p
 
 import os
 import io
+import copy
+import math
 import logging
 from typing import List, Dict, Any, Optional, Union
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter, Transformation
+from pypdf.generic import NameObject, NumberObject
 from src.core.safety import (
     validate_pdf_input,
     validate_page_count,
     parse_page_ranges,
     normalize_path,
-    MAX_PDF_PAGES
+    MAX_PDF_PAGES,
+    raise_if_encrypted
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _validate_page_indices(page_indices, total_pages, label):
+    """Validate a user-supplied page sequence without silently changing it."""
+    if not isinstance(page_indices, (list, tuple)):
+        raise ValueError(f"{label} must be a list of page indices.")
+
+    validated_indices = []
+    for page_index in page_indices:
+        if isinstance(page_index, bool) or not isinstance(page_index, int):
+            raise ValueError(f"{label} contains a non-integer page index.")
+        if page_index < 0 or page_index >= total_pages:
+            raise ValueError(f"{label} contains an out-of-range page index: {page_index}.")
+        validated_indices.append(page_index)
+
+    if len(validated_indices) != len(set(validated_indices)):
+        raise ValueError(f"{label} contains duplicate page indices.")
+
+    return validated_indices
+
+
+def _rotation_about_center(angle_deg, cx, cy):
+    """
+    Transformation matrix that rotates content by ``angle_deg`` degrees
+    (counter-clockwise, matching PDF /Rotate's positive convention for content
+    rotation) about the point (cx, cy).
+    """
+    angle = math.radians(angle_deg)
+    cos_a, sin_a = math.cos(angle), math.sin(angle)
+    return Transformation((
+        cos_a, sin_a, -sin_a, cos_a,
+        cx * (1 - cos_a) + cy * sin_a,
+        cy * (1 - cos_a) - cx * sin_a,
+    ))
+
 
 
 class MetadataPolicy:
@@ -77,44 +116,93 @@ class PDFDocumentEngine:
 
         edits = edits or {}
         rotations = edits.get('rotations', {})
-        deletions = set(edits.get('deletions', []))
+        deletion_page_indices = edits.get('deletions', [])
         new_order = edits.get('new_order', None)
         pages_to_extract = edits.get('extractions', None)
 
+        active_modes = []
+        if pages_to_extract is not None:
+            active_modes.append("extractions")
+        if new_order is not None:
+            active_modes.append("new_order")
+        if deletion_page_indices:
+            active_modes.append("deletions")
+        if len(active_modes) > 1:
+            raise ValueError(
+                "Aynı anda yalnızca bir sayfa seçim modu kullanılabilir "
+                f"(extractions, new_order, deletions). Alınan: {', '.join(active_modes)}"
+            )
+
         with open(clean_input, 'rb') as f:
             reader = PdfReader(f)
+            raise_if_encrypted(reader, label="PDF")
             total_pages = len(reader.pages)
             validate_page_count(total_pages, MAX_PDF_PAGES)
+            deletions = set(_validate_page_indices(
+                deletion_page_indices, total_pages, "Deletion list"
+            ))
 
             writer = PdfWriter()
 
             # Determine sequence of page indices
             if pages_to_extract is not None:
-                page_sequence = [p for p in pages_to_extract if 0 <= p < total_pages]
+                filtered_sequence = _validate_page_indices(
+                    pages_to_extract, total_pages, "Extraction list"
+                )
             elif new_order is not None:
-                page_sequence = [p for p in new_order if 0 <= p < total_pages]
+                filtered_sequence = _validate_page_indices(
+                    new_order, total_pages, "Page order"
+                )
             else:
-                page_sequence = list(range(total_pages))
+                filtered_sequence = [p for p in range(total_pages) if p not in deletions]
 
-            # Filter deleted pages
-            filtered_sequence = [p for p in page_sequence if p not in deletions]
             if len(filtered_sequence) == 0:
+                if pages_to_extract is not None:
+                    raise ValueError("Çıkarma için en az bir sayfa seçilmelidir.")
+                if new_order is not None:
+                    raise ValueError("Yeni sayfa sırası en az bir sayfa içermelidir.")
                 raise ValueError("Bir PDF dosyasındaki tüm sayfalar silinemez. En az bir sayfa kalmalıdır.")
 
-            # Process pages
-            for page_num in filtered_sequence:
-                page = reader.pages[page_num]
+            # Reuse a single watermark PDF for pages of the same size instead of
+            # re-rendering it (ReportLab + image decode) once per page.
+            watermark_cache = {}
 
-                # Rotation
-                if page_num in rotations or str(page_num) in rotations:
-                    angle = rotations.get(page_num, rotations.get(str(page_num), 0))
-                    if angle:
-                        page.rotate(int(angle))
+            # Process pages
+            for out_idx, page_num in enumerate(filtered_sequence):
+                page = writer.add_page(copy.copy(reader.pages[page_num]))
+
+                # Rotation — keyed strictly by out_idx (position in the output sequence).
+                # We do NOT fall back to page_num because when pages are deleted or
+                # reordered, out_idx != page_num and the fallback causes rotations
+                # to be applied to unintended pages (see Bug 1.1 fix).
+                angle = rotations.get(out_idx, rotations.get(str(out_idx), 0))
+                if angle:
+                    angle = int(angle)
+                    current_rotation = int(page.rotation or 0) % 360
+                    # Snap a malformed SOURCE /Rotate (e.g. 45) to the nearest valid
+                    # 0/90/180/270 value so the delta below is always a multiple of 90
+                    # (otherwise pypdf's rotate() raises "Rotation angle must be a
+                    # multiple of 90") and so no invalid value leaks into the output.
+                    snapped = ((current_rotation + 45) // 90) * 90 % 360
+                    target_rotation = ((snapped + angle) % 360 + 360) % 360
+                    # Snap the requested angle's landing point too: PDF /Rotate must be
+                    # 0/90/180/270, so arbitrary input like 45 must not produce an
+                    # invalid value in the output.
+                    target_rotation = ((target_rotation + 45) // 90) * 90 % 360
+                    if snapped != current_rotation:
+                        # Normalize the stored value first: page.rotate() adds the
+                        # delta to the RAW stored /Rotate, so without this a malformed
+                        # source (e.g. 45) would survive into the output as e.g. 135.
+                        page[NameObject('/Rotate')] = NumberObject(snapped)
+                    # Signed delta (not mod-360): page.rotate() adds it to the stored
+                    # value, so a mod-360 delta like 270 would produce /Rotate 360.
+                    delta = target_rotation - snapped
+                    if delta:
+                        page.rotate(delta)
 
                 # Apply watermark if requested
                 if watermark_config:
                     from src.core.pdf_watermark import create_watermark_pdf
-                    from pypdf import Transformation
 
                     media_box = page.mediabox
                     ll_x = float(media_box.lower_left[0])
@@ -124,23 +212,33 @@ class PDFDocumentEngine:
                     pw = abs(ur_x - ll_x)
                     ph = abs(ur_y - ll_y)
 
-                    wm_bytes = create_watermark_pdf(
-                        pw, ph,
-                        text=watermark_config.get('text'),
-                        image_path=watermark_config.get('image_path'),
-                        opacity=watermark_config.get('opacity', 0.3),
-                        rotation=watermark_config.get('rotation', 45),
-                        font_size=watermark_config.get('font_size', 50),
-                        color=watermark_config.get('color', '#888888'),
-                        mode=watermark_config.get('mode', 'center')
-                    )
+                    wm_bytes = watermark_cache.get((round(pw, 2), round(ph, 2)))
+                    if wm_bytes is None:
+                        wm_bytes = create_watermark_pdf(
+                            pw, ph,
+                            text=watermark_config.get('text'),
+                            image_path=watermark_config.get('image_path'),
+                            opacity=watermark_config.get('opacity', 0.3),
+                            rotation=watermark_config.get('rotation', 45),
+                            font_size=watermark_config.get('font_size', 50),
+                            color=watermark_config.get('color', '#888888'),
+                            mode=watermark_config.get('mode', 'center')
+                        )
+                        watermark_cache[(round(pw, 2), round(ph, 2))] = wm_bytes
                     wm_reader = PdfReader(io.BytesIO(wm_bytes))
                     wm_page = wm_reader.pages[0]
+                    # Counter-rotate by the page's own /Rotate so the watermark stays
+                    # upright on pages whose orientation is expressed via /Rotate
+                    # (e.g. scanner/PowerPoint landscape pages). Otherwise the text
+                    # and tile grid appear rotated by /Rotate when displayed.
+                    page_rotation = int(page.rotation or 0) % 360
+                    if page_rotation:
+                        wm_page.add_transformation(
+                            _rotation_about_center(page_rotation, pw / 2.0, ph / 2.0)
+                        )
                     if ll_x != 0 or ll_y != 0:
                         wm_page.add_transformation(Transformation().translate(ll_x, ll_y))
                     page.merge_page(wm_page)
-
-                writer.add_page(page)
 
             # Apply metadata policy
             metadata_policy.apply(reader, writer)
@@ -156,7 +254,8 @@ class PDFDocumentEngine:
             quality = compression_config.get('quality', 65)
             grayscale = compression_config.get('grayscale', False)
 
-            temp_output = clean_output + ".tmp"
+            import uuid
+            temp_output = f"{clean_output}.{uuid.uuid4().hex[:8]}.tmp"
             try:
                 if is_rasterize:
                     dpi = compression_config.get('dpi', 150)
@@ -167,9 +266,20 @@ class PDFDocumentEngine:
                 if os.path.exists(temp_output):
                     os.replace(temp_output, clean_output)
             except Exception as e:
-                logger.warning(f"Engine compression post-processing failed, preserving transformed file: {e}")
-                if os.path.exists(temp_output):
-                    os.remove(temp_output)
+                # The transformation itself succeeded and clean_output exists, but the
+                # requested compression step failed. Report this instead of silently
+                # returning True, which would present an uncompressed file as success.
+                # Remove both the temp file and the uncompressed output so the failed
+                # operation leaves no artifact that could be mistaken for a success.
+                for stale_path in (temp_output, clean_output):
+                    try:
+                        if os.path.exists(stale_path):
+                            os.remove(stale_path)
+                    except OSError:
+                        pass
+                raise RuntimeError(
+                    f"PDF dönüşümü tamamlandı ancak sıkıştırma adımı başarısız oldu: {e}"
+                ) from e
 
         return True
 
@@ -197,34 +307,30 @@ class PDFDocumentEngine:
 
         total_pages = 0
         readers = []
-        try:
+        import contextlib
+        with contextlib.ExitStack() as stack:
             for path in clean_inputs:
-                f = open(path, 'rb')
+                f = stack.enter_context(open(path, 'rb'))
                 r = PdfReader(f)
-                readers.append((f, r))
+                raise_if_encrypted(r, label="PDF")
+                readers.append(r)
                 total_pages += len(r.pages)
 
             validate_page_count(total_pages, MAX_PDF_PAGES, label="Merged PDF")
 
             writer = PdfWriter()
-            for _, r in readers:
+            for r in readers:
                 for page in r.pages:
                     writer.add_page(page)
 
             # Apply metadata policy using the first reader as source
-            first_reader = readers[0][1] if readers else None
+            first_reader = readers[0] if readers else None
             metadata_policy.apply(first_reader, writer)
 
             with open(clean_output, 'wb') as out_file:
                 writer.write(out_file)
 
-            return True
-        finally:
-            for f, _ in readers:
-                try:
-                    f.close()
-                except Exception:
-                    pass
+        return True
 
     @staticmethod
     def split(
@@ -240,6 +346,8 @@ class PDFDocumentEngine:
         """
         clean_input = validate_pdf_input(input_path)
         clean_dir = normalize_path(output_dir)
+        if clean_dir:
+            os.makedirs(clean_dir, exist_ok=True)
         base_name = os.path.splitext(os.path.basename(clean_input))[0]
 
         if metadata_policy is None:
@@ -249,6 +357,7 @@ class PDFDocumentEngine:
 
         with open(clean_input, 'rb') as f:
             reader = PdfReader(f)
+            raise_if_encrypted(reader, label="PDF")
             total_pages = len(reader.pages)
             validate_page_count(total_pages, MAX_PDF_PAGES)
 
@@ -286,8 +395,8 @@ class PDFDocumentEngine:
 
             elif mode == "chunk":
                 try:
-                    chunk_size = max(1, int(range_expression.strip()))
-                except ValueError:
+                    chunk_size = max(1, int(str(range_expression or "").strip()))
+                except (ValueError, TypeError, AttributeError):
                     chunk_size = 5
 
                 part_num = 1
@@ -308,21 +417,24 @@ class PDFDocumentEngine:
                     part_num += 1
 
             elif mode == "multi_range":
-                range_groups = [r.strip() for r in range_expression.split(';') if r.strip()]
+                range_groups = [r.strip() for r in str(range_expression or "").split(';') if r.strip()]
                 if not range_groups:
                     raise ValueError("Geçersiz veya boş çoklu aralık girdiniz. Örn: '1-3; 5-8; 10-12'")
 
-                for grp_idx, grp_str in enumerate(range_groups):
+                page_groups = []
+                for grp_idx, grp_str in enumerate(range_groups, start=1):
                     pages = parse_page_ranges(grp_str, total_pages)
                     if not pages:
-                        continue
+                        raise ValueError(f"Invalid page range in group {grp_idx}: {grp_str}.")
+                    page_groups.append((grp_idx, pages))
 
+                for grp_idx, pages in page_groups:
                     writer = PdfWriter()
                     for p in pages:
                         writer.add_page(reader.pages[p])
 
                     metadata_policy.apply(reader, writer)
-                    out_path = os.path.join(clean_dir, f"{base_name}_grup_{grp_idx+1}.pdf")
+                    out_path = os.path.join(clean_dir, f"{base_name}_grup_{grp_idx}.pdf")
                     if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
                         raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
 
@@ -331,16 +443,20 @@ class PDFDocumentEngine:
                     output_files.append(out_path)
 
             elif mode == "equal_parts":
-                import math
                 try:
-                    num_parts = max(1, min(total_pages, int(range_expression.strip())))
-                except ValueError:
+                    num_parts = max(1, min(total_pages, int(str(range_expression or "").strip())))
+                except (ValueError, TypeError, AttributeError):
                     num_parts = 2
 
-                pages_per_part = math.ceil(total_pages / num_parts)
-                part_num = 1
-                for start_idx in range(0, total_pages, pages_per_part):
-                    end_idx = min(start_idx + pages_per_part, total_pages)
+                # Distribute pages as evenly as possible across exactly
+                # num_parts files: every part gets base_size pages and the
+                # first `extra_parts` parts get one extra page. The previous
+                # ceil()-based sizing silently produced fewer files than the
+                # requested count (e.g. 5 pages into 4 parts made only 3 files).
+                base_size, extra_parts = divmod(total_pages, num_parts)
+                start_idx = 0
+                for part_num in range(1, num_parts + 1):
+                    end_idx = start_idx + base_size + (1 if part_num <= extra_parts else 0)
                     writer = PdfWriter()
                     for p in range(start_idx, end_idx):
                         writer.add_page(reader.pages[p])
@@ -350,9 +466,9 @@ class PDFDocumentEngine:
                     if os.path.normpath(os.path.abspath(out_path)).lower() == os.path.normpath(os.path.abspath(clean_input)).lower():
                         raise ValueError("Çıktı dosyası ile kaynak dosya aynı olamaz.")
 
+                    output_files.append(out_path)
                     with open(out_path, 'wb') as out_f:
                         writer.write(out_f)
-                    output_files.append(out_path)
-                    part_num += 1
+                    start_idx = end_idx
 
         return output_files
