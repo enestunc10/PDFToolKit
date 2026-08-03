@@ -123,14 +123,16 @@ const App = {
   },
 
   // ── Selected File Card Renderer ──
-  async renderSelectedFileBox(toolName, filePath, changeCallbackName) {
+  async renderSelectedFileBox(toolName, filePath, changeCallbackName, isCurrent = () => true) {
     const container = document.getElementById(`selected-file-${toolName}`);
     const dz = document.getElementById(`dz-${toolName}`);
     if (!container) return;
 
     if (!filePath) {
-      container.style.display = 'none';
-      if (dz) dz.style.display = 'flex';
+      if (isCurrent()) {
+        container.style.display = 'none';
+        if (dz) dz.style.display = 'flex';
+      }
       return;
     }
 
@@ -139,6 +141,10 @@ const App = {
 
     // Fetch PDF Metadata & Size
     const info = await API.getPdfInfo(filePath);
+    // The async info fetch may have resolved AFTER a newer selection already
+    // superseded this one; never write a stale file's data into the box.
+    if (!isCurrent()) return;
+
     const fileName = filePath.split(/[\\/]/).pop();
     const safeFileName = this.escapeHTML(fileName);
     const sizeStr = (info && info.file_size) ? this.formatBytes(info.file_size) : '';
@@ -473,14 +479,20 @@ const App = {
     this.state._loadingInFlight++;
     this.state.editorFile = path;
 
-    await this.renderSelectedFileBox('page_editor', path, 'selectPageEditorFile');
+    // isCurrent guard: a stale load's render must neither overwrite nor hide
+    // the box of a newer selection (see the stale-cleanup race).
+    await this.renderSelectedFileBox('page_editor', path, 'selectPageEditorFile', () => this.state.editorFile === path);
 
     // Stale-load guard: this load's result must only apply if it still matches
     // the file the user currently selected for THIS view. A newer selection or
     // a "Temizle" set editorFile to something else (or null) and supersedes us.
     if (this.state.editorFile !== path) {
       this.state._loadingInFlight--;
-      this.renderSelectedFileBox('page_editor', null, 'selectPageEditorFile');
+      // Only a real clear must remove the file box; a superseding selection's
+      // own load renders it, so a stale load must not hide it.
+      if (this.state.editorFile === null) {
+        this.renderSelectedFileBox('page_editor', null, 'selectPageEditorFile');
+      }
       return;
     }
 
@@ -495,7 +507,9 @@ const App = {
       }
     }
     if (this.state.editorFile !== path) {
-      this.renderSelectedFileBox('page_editor', null, 'selectPageEditorFile');
+      if (this.state.editorFile === null) {
+        this.renderSelectedFileBox('page_editor', null, 'selectPageEditorFile');
+      }
       return;
     }
 
@@ -977,13 +991,17 @@ const App = {
     this.state._loadingInFlight++;
     this.state.metadataFile = path;
 
-    await this.renderSelectedFileBox('metadata', path, 'selectMetadataFile');
+    // isCurrent guard: a stale load's render must neither overwrite nor hide
+    // the box of a newer selection (see the stale-cleanup race).
+    await this.renderSelectedFileBox('metadata', path, 'selectMetadataFile', () => this.state.metadataFile === path);
 
     // Stale-load guard scoped to the metadata view (independent from the page
     // editor's loads): a newer selection or a "Temizle" supersedes us.
     if (this.state.metadataFile !== path) {
       this.state._loadingInFlight--;
-      this.renderSelectedFileBox('metadata', null, 'selectMetadataFile');
+      if (this.state.metadataFile === null) {
+        this.renderSelectedFileBox('metadata', null, 'selectMetadataFile');
+      }
       return;
     }
 
@@ -998,7 +1016,9 @@ const App = {
       }
     }
     if (this.state.metadataFile !== path) {
-      this.renderSelectedFileBox('metadata', null, 'selectMetadataFile');
+      if (this.state.metadataFile === null) {
+        this.renderSelectedFileBox('metadata', null, 'selectMetadataFile');
+      }
       return;
     }
 
