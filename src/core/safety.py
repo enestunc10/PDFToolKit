@@ -2,6 +2,7 @@
 Shared safety limits and sanitizers for user-supplied files.
 """
 
+import io
 import os
 import re
 import urllib.parse
@@ -136,6 +137,31 @@ def raise_if_encrypted(reader, label="PDF"):
 
 def validate_image_input(path):
     return validate_file_path(path, IMAGE_EXTENSIONS, MAX_IMAGE_FILE_SIZE, "Image file")
+
+
+# Standard PDF header; per the PDF spec it may be preceded by up to 1024 bytes
+# of junk in broken files, so presence anywhere in that prefix is accepted.
+PDF_MAGIC = b"%PDF-"
+
+
+def is_pdf_content(data):
+    """True when the byte content plausibly is a PDF (header found in first 1 KB)."""
+    if not isinstance(data, (bytes, bytearray)):
+        return False
+    return PDF_MAGIC in bytes(data[:1024])
+
+
+def is_image_content(data):
+    """True when PIL can open the byte content as a real image."""
+    if not isinstance(data, (bytes, bytearray)):
+        return False
+    try:
+        from PIL import Image as _PILImage
+        with _PILImage.open(io.BytesIO(data)) as _img:
+            _img.verify()
+        return True
+    except Exception:
+        return False
 
 
 def validate_page_count(total_pages, max_pages=MAX_PDF_PAGES, label="PDF"):

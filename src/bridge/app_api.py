@@ -25,6 +25,8 @@ from src.core.safety import (
     MAX_PDF_PAGES,
     MAX_PREVIEW_PAGES,
     PDF_EXTENSIONS,
+    is_image_content,
+    is_pdf_content,
     normalize_path,
     validate_pdf_input,
 )
@@ -259,6 +261,16 @@ class BridgeAPI:
 
                 if len(file_bytes) > max_size:
                     return {"success": False, "error": "Dropped file is too large."}
+
+                # Validate the actual byte content, not just the extension: a
+                # file renamed to .pdf/.png (or a corrupt one) must not be
+                # persisted to the temp drop directory. Content is checked
+                # before any disk write.
+                if ext in PDF_EXTENSIONS:
+                    if not is_pdf_content(file_bytes):
+                        return {"success": False, "error": "Dropped file içeriği geçersiz: bu bir PDF dosyası değil."}
+                elif not is_image_content(file_bytes):
+                    return {"success": False, "error": "Dropped file içeriği geçersiz: bu bir görsel dosyası değil."}
 
                 unique_name = f"{uuid.uuid4().hex[:8]}_{clean_name}"
                 target_path = os.path.join(drop_dir, unique_name)
