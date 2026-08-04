@@ -82,33 +82,10 @@ def _friendly_pdf_error(exc, fallback):
     low = str(exc).lower()
     if "password" in low or "encrypted" in low or "decrypt" in low or "pdf_crypt" in low:
         return ENCRYPTED_PDF_MESSAGE
-    # Turkish app messages contain Turkish diacritics; keep the user-facing
-    # wrapper but strip raw inner exception details that may leak after a colon.
-    # e.g. "Sıkıştırma hatası: <raw pypdf error>" → "Sıkıştırma hatası."
-    if any(ch in fallback for ch in "şğüöçıİŞĞÜÖÇ"):
-        if ": " in fallback:
-            # Keep only the Turkish wrapper prefix, drop the raw suffix
-            prefix = fallback.split(": ", 1)[0]
-            return prefix + "."
-        return fallback
-    # Also catch ASCII-ified Turkish wrappers (e.g. "Tablo cikarma hatasi: ...")
-    # that don't contain diacritics but are still app-generated messages.
-    _TURKISH_ASCII_PREFIXES = (
-        "tablo cikarma hatasi",
-        "birlestirme hatasi",
-        "bolme hatasi",
-        "sikistirma hatasi",
-        "filigran hatasi",
-        "donusturme hatasi",
-        "meta veri hatasi",
-    )
-    low_fallback = fallback.lower()
-    if any(low_fallback.startswith(prefix) for prefix in _TURKISH_ASCII_PREFIXES):
-        if ": " in fallback:
-            prefix = fallback.split(": ", 1)[0]
-            return prefix + "."
-        return fallback
-    if any(tok in low_fallback for tok in (
+
+    # Corrupt/unreadable PDF signatures should always map to a fixed, friendly
+    # message instead of leaking English internals.
+    _RAW_ERROR_TOKENS = (
         "eof marker",
         "stream has ended",
         "failed to read file header",
@@ -118,9 +95,67 @@ def _friendly_pdf_error(exc, fallback):
         "get_object",
         "nonetype",
         "has no attribute",
-    )):
+    )
+    if any(tok in low for tok in _RAW_ERROR_TOKENS):
         return "PDF dosyası okunamadı: dosya bozuk, eksik veya desteklenmeyen bir PDF olabilir."
+
+    # App-generated wrappers of the form "<Turkish wrapper>: <raw str(exc)>".
+    # Keep the Turkish wrapper and replace the raw exception tail with a short,
+    # human-friendly diagnostic (or drop it when it cannot be classified), so a
+    # real cause (permission denied, disk full, missing file) is no longer
+    # hidden by the old "strip everything after ':' " behaviour, while raw
+    # English/path internals still never leak to the user.
+    _WRAPPER_PREFIXES = (
+        # Turkish (with diacritics)
+        "sıkıştırma hatası",
+        "görselleştirerek sıkıştırma hatası",
+        "metadata okuma hatası",
+        "metadata güncelleme hatası",
+        "metadata temizleme hatası",
+        "tablo çıkarma hatası",
+        "bölme hatası",
+        "birleştirme hatası",
+        "filigran hatası",
+        "dönüştürme hatası",
+        "sayfa sayısı okuma hatası",
+        "pdf bilgisi okuma hatası",
+        # ASCII-ified variants (no diacritics)
+        "sikistirma hatasi",
+        "tablo cikarma hatasi",
+        "bolme hatasi",
+        "birlestirme hatasi",
+        "filigran hatasi",
+        "donusturme hatasi",
+        "meta veri hatasi",
+    )
+    stripped = fallback.strip()
+    if ": " in stripped:
+        wrapper, tail = stripped.split(": ", 1)
+        if wrapper.lower().startswith(_WRAPPER_PREFIXES):
+            diag = _classify_diagnostic(tail)
+            if diag:
+                return f"{wrapper}: {diag}"
+            return wrapper + "."
+
+    # Any other message is returned unchanged. In particular, legitimate
+    # Turkish messages that contain a meaningful colon suffix (e.g. the page
+    # range error "Sayfa aralığı belge sayfa sayısını aşıyor (5): '1-9'") keep
+    # their full, useful detail instead of being truncated.
     return fallback
+
+
+def _classify_diagnostic(tail):
+    """Map a raw exception tail to a concise Turkish diagnostic, or '' if none."""
+    low_tail = tail.lower()
+    if any(tok in low_tail for tok in ("permission denied", "access denied", "[errno 13")):
+        return "yazma izni yok (dosya kilidi veya klasör izni olabilir)"
+    if any(tok in low_tail for tok in ("[errno 28", "no space left", "disk full")):
+        return "diskte yeterli alan yok"
+    if any(tok in low_tail for tok in ("file not found", "no such file", "[errno 2")):
+        return "dosya bulunamadı"
+    if any(tok in low_tail for tok in ("[errno", "oserror")):
+        return "işletim sistemi hatası"
+    return ""
 
 
 class BridgeAPI:
