@@ -561,7 +561,6 @@ class PDFDocumentEngine:
             metadata_policy = MetadataPolicy(MetadataPolicy.PRESERVE)
 
         output_files = []
-        output_files = []
         staged_parts = []
 
         try:
@@ -689,6 +688,12 @@ class PDFDocumentEngine:
                         staged_parts.append((_stage_split_part(writer, out_path), out_path))
                         output_files.append(out_path)
                         start_idx = end_idx
+
+                else:
+                    raise ValueError(
+                        f"Bilinmeyen bölme modu: '{mode}'. Geçerli modlar: "
+                        "'range', 'all', 'chunk', 'multi_range', 'equal_parts'."
+                    )
 
             for temp_path, final_path in staged_parts:
                 os.replace(temp_path, final_path)

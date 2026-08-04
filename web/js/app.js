@@ -602,6 +602,7 @@ const App = {
 
       card.innerHTML = `
         <span class="thumb-badge">${pageWord} ${page.page_number}</span>
+        ${page.error ? `<span class="thumb-badge-error" title="${this.escapeHTML(page.error)}">${this.escapeHTML(I18N.t("pe_thumb_error", "!"))}</span>` : ''}
         <img class="thumb-img" draggable="false" src="${page.data_url}" style="transform: rotate(${page.rotation}deg);" />
         <div class="thumb-actions">
           <button class="thumb-btn" onclick="App.rotatePage(${index}, -90)" title="Rotate Left">↺</button>

@@ -8,7 +8,7 @@ import base64
 import binascii
 import logging
 import threading
-from functools import wraps
+from functools import lru_cache, wraps
 from io import BytesIO
 from typing import List, Dict, Any, Optional
 
@@ -50,6 +50,18 @@ _OPERATION_LOCK = threading.Lock()
 # Separate lock for drop operations so large base64 decode + disk write
 # doesn't block PDF processing operations (merge/split/compress/etc.).
 _DROP_LOCK = threading.Lock()
+
+_PLACEHOLDER_WIDTH = 240
+_PLACEHOLDER_HEIGHT = 340
+
+
+@lru_cache(maxsize=1)
+def _failed_page_placeholder() -> str:
+    """Neutral gray PNG data URL for a single page that fails to render."""
+    img = PILImage.new("RGB", (_PLACEHOLDER_WIDTH, _PLACEHOLDER_HEIGHT), (233, 236, 239))
+    buffered = BytesIO()
+    img.save(buffered, format="PNG")
+    return f"data:image/png;base64,{base64.b64encode(buffered.getvalue()).decode('utf-8')}"
 
 
 def _serialized(method):
@@ -378,8 +390,11 @@ class BridgeAPI:
                 thumbnails = []
 
                 for i in range(total_pages):
-                    page = pdf[i]
+                    page = None
+                    image = None
+                    page_error = None
                     try:
+                        page = pdf[i]
                         # Cap rendered pixels BEFORE rendering: a malicious/huge
                         # /MediaBox at a high scale would otherwise allocate a
                         # massive bitmap. Compute the largest scale that stays
@@ -400,13 +415,31 @@ class BridgeAPI:
                                 (max(1, int(image.width * ratio)), max(1, int(image.height * ratio))),
                                 PILImage.Resampling.LANCZOS
                             )
+                    except Exception as e:
+                        # A single broken page must not take down the whole
+                        # preview: keep its slot so page indices stay aligned.
+                        page_error = str(e)
+                        logger.warning(f"Error rendering page {i} of {file_path}: {e}")
+                        image = None
                     finally:
-                        page.close()
-                    
+                        if page is not None:
+                            page.close()
+
+                    if image is None:
+                        thumbnails.append({
+                            "page_index": i,
+                            "page_number": i + 1,
+                            "width": _PLACEHOLDER_WIDTH,
+                            "height": _PLACEHOLDER_HEIGHT,
+                            "data_url": _failed_page_placeholder(),
+                            "error": page_error,
+                        })
+                        continue
+
                     buffered = BytesIO()
                     image.save(buffered, format="PNG")
                     img_str = base64.b64encode(buffered.getvalue()).decode("utf-8")
-                    
+
                     thumbnails.append({
                         "page_index": i,
                         "page_number": i + 1,
