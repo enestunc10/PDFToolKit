@@ -300,6 +300,9 @@ const App = {
   },
 
   addMergeFiles(paths) {
+    // Natural-sort only on the first add (empty list): later adds must not
+    // clobber the manual drag reorder the user has already applied.
+    const wasEmpty = this.state.mergeFiles.length === 0;
     paths.forEach(p => {
       if (!p) return;
       const cleanPath = p.trim();
@@ -312,7 +315,7 @@ const App = {
         this.state.mergeFiles.push(cleanPath);
       }
     });
-    this.naturalSortFiles(this.state.mergeFiles);
+    if (wasEmpty) this.naturalSortFiles(this.state.mergeFiles);
     this.renderMergeList();
   },
 
@@ -758,6 +761,9 @@ const App = {
   },
 
   addImg2PdfFiles(paths) {
+    // Natural-sort only on the first add; a later add must not undo the
+    // user's manual drag reorder of this list.
+    const wasEmpty = this.state.img2pdfFiles.length === 0;
     paths.forEach(p => {
       if (!p) return;
       const ext = p.toLowerCase();
@@ -765,7 +771,7 @@ const App = {
         this.state.img2pdfFiles.push(p);
       }
     });
-    this.naturalSortFiles(this.state.img2pdfFiles);
+    if (wasEmpty) this.naturalSortFiles(this.state.img2pdfFiles);
     this.renderImg2PdfList();
   },
 

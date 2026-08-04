@@ -46,6 +46,33 @@ def _image_encoded_size(img):
     except Exception:
         return 0
 
+
+def _iter_page_images(page):
+    """
+    Yield the decoded images of a page without letting one broken image abort
+    the whole document.
+
+    ``page.images`` decodes lazily, so a corrupt image can raise during
+    iteration (inside ``next``) rather than inside the loop body, where the
+    per-image try/except would catch it. Here a decode failure is logged and
+    skipped instead. pypdf's image generator advances before decoding, so a
+    failure either moves on to the next image or exhausts the generator — this
+    never retries the same image, so it cannot loop forever.
+    """
+    if not hasattr(page, 'images'):
+        return
+    iterator = iter(page.images)
+    while True:
+        try:
+            item = next(iterator)
+        except StopIteration:
+            return
+        except Exception as e:
+            logger.warning(f"Skipping a broken image: {e}")
+            continue
+        yield item
+
+
 def compress_pdf(input_path, output_path, quality=65, max_resolution=1500, grayscale=False, strip_metadata=False):
     """
     Compress PDF by reducing image qualities, resizing large images, and optionally converting to grayscale.
@@ -95,7 +122,7 @@ def compress_pdf(input_path, output_path, quality=65, max_resolution=1500, grays
             for page in writer.pages:
                 # 1. Compress and process Image Objects using Pillow
                 if hasattr(page, 'images'):
-                    for img in page.images:
+                    for img in _iter_page_images(page):
                         try:
                             # Skip if already processed (duplicate detection)
                             img_id = None

@@ -147,27 +147,40 @@ def _is_likely_header(first_row, data_rows):
     data_ratios = [row_numeric_ratio(r) for r in data_rows[:5]]
     avg_data_ratio = sum(data_ratios) / len(data_ratios) if data_ratios else 0
 
+    def fraction_empty(row):
+        if not row:
+            return 0
+        return sum(1 for c in row if c is None or not str(c).strip()) / len(row)
+
     # Numeric first row that resembles the data rows → data, not a header.
     if first_ratio > 0.3 and abs(first_ratio - avg_data_ratio) < 0.2:
         return False
 
-    # Numerically distinct first row → header: a text row over numeric data or
-    # a numeric row over text data is structurally different from its data.
+    # Numerically distinct first row → header: a numeric row over text data is
+    # structurally different from its data.
     if first_ratio > 0.3 and avg_data_ratio <= 0.3:
         return True
+
+    # A text first row over numeric data is NOT reliable header evidence on its
+    # own: headerless tables frequently open with a text row (names, cities,
+    # "N/A") above numeric columns, and consuming it silently loses a data row.
+    # It only gets promoted if the classic header signature below (blank/merged
+    # cells, or non-repeating labels) confirms it; otherwise it is treated as
+    # data per the conservative invariant (BUG: text-over-numeric consumed the
+    # first row of headerless tables).
     if first_ratio <= 0.3 and avg_data_ratio > 0.3:
-        return True
+        first_empty = fraction_empty(first_row)
+        if first_empty > 0:
+            data_empty = sum(fraction_empty(r) for r in data_rows[:5]) / len(data_rows[:5])
+            if first_empty > data_empty:
+                return True
+        return False
 
     # From here both the first row and the data rows are text-heavy; numeric
     # ratio carries no information. The strongest remaining signal is fullness:
     # a header row typically has blank cells (merged/spanning columns) while the
     # data rows beneath it are fully populated. A headerless table's first row
     # is as complete as the rest, so it is not consumed.
-    def fraction_empty(row):
-        if not row:
-            return 0
-        return sum(1 for c in row if c is None or not str(c).strip()) / len(row)
-
     first_empty = fraction_empty(first_row)
     data_empty = sum(fraction_empty(r) for r in data_rows[:5]) / len(data_rows[:5])
 

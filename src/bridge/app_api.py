@@ -101,7 +101,16 @@ def _friendly_pdf_error(exc, fallback):
     if localized is not None:
         return localized
 
-    # 2) Technical (English) messages, from here on.
+    # 2) Raw OS-level failures (OSError/PermissionError...). These reach here
+    #    directly from e.g. save_text_file / save_dropped_file without a Turkish
+    #    wrapper; previously the raw English traceback text (including the
+    #    absolute temp path) leaked to the user. The errno classifier turns the
+    #    common cases into a short, path-free Turkish message.
+    os_diag = _classify_diagnostic(str(exc))
+    if os_diag:
+        return f"İşlem tamamlanamadı: {os_diag}."
+
+    # 3) Technical (English) messages, from here on.
     #    File-level corruption => the file itself cannot be read/open.
     _FILE_TOKENS = (
         "eof marker",
