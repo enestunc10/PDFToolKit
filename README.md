@@ -114,8 +114,8 @@ This application is provided "as is". Authors accept no responsibility for any d
 
 ### Türkçe
 
-Bu proje Apache License 2.0 lisansi altinda acik kaynakli olarak dagitilmaktadir. Uygulamayi "oldugu gibi", bir guvence beklenmeksizin kullanabilirsiniz. Detayli bilgi icin repositordaki LICENSE dosyasini inceleyebilirsiniz.
+Bu proje GNU AGPL v3 lisansi altinda acik kaynakli olarak dagitilmaktadir. Uygulamayi "oldugu gibi", bir guvence beklenmeksizin kullanabilirsiniz. Detayli bilgi icin repositordaki LICENSE dosyasini inceleyebilirsiniz.
 
 ### English
 
-This project is distributed under Apache License 2.0 as open source software. You can use the application "as is" without any warranty. For detailed information, please check the LICENSE file in the repository.
+This project is distributed under the GNU Affero General Public License v3 (AGPL-3.0) as open source software. You can use the application "as is" without any warranty. For detailed information, please check the LICENSE file in the repository.
