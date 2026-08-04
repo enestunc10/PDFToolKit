@@ -87,6 +87,18 @@ const API = {
     return { success: false, error: "PyWebView API not available" };
   },
 
+  async releaseDroppedFile(filePath) {
+    await this.isReady();
+    try {
+      if (window.pywebview?.api?.release_dropped_file) {
+        return await window.pywebview.api.release_dropped_file(filePath);
+      }
+    } catch (e) {
+      console.error("releaseDroppedFile error:", e);
+    }
+    return { success: false };
+  },
+
   async saveTextFile(filePath, content) {
     await this.isReady();
     try {
@@ -227,18 +239,6 @@ const API = {
       }
     } catch (e) {
       console.error("extractTables error:", e);
-    }
-    return { success: false, error: "API not ready" };
-  },
-
-  async summarizePdf(filePath, sentenceCount = 5, language = "turkish") {
-    await this.isReady();
-    try {
-      if (window.pywebview?.api?.summarize_pdf) {
-        return await window.pywebview.api.summarize_pdf(filePath, sentenceCount, language);
-      }
-    } catch (e) {
-      console.error("summarizePdf error:", e);
     }
     return { success: false, error: "API not ready" };
   },

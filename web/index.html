@@ -60,10 +60,6 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
             <span data-i18n="nav_table">Tablo Çıkarma</span>
           </a>
-          <a class="nav-item" data-view="summary">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-            <span data-i18n="nav_summary">AI Özet</span>
-          </a>
 
           <div class="nav-category" data-i18n="cat_tools">İyileştir & Araçlar</div>
           <a class="nav-item" data-view="compress">
@@ -249,48 +245,6 @@
             </div>
             <div style="margin-top: 16px; display: flex; justify-content: flex-end;">
               <button class="btn btn-primary" onclick="App.processExtractTables()" data-i18n="btn_extract_tables">Tabloları Excel'e Çıkar</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- 6. AI SUMMARY VIEW -->
-        <div id="view-summary" class="tool-view">
-          <div class="dropzone" id="dz-summary">
-            <div class="dropzone-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/></svg>
-            </div>
-            <div class="dropzone-text">
-              <h3 data-i18n="dz_summary_title">Özetlenecek PDF Dosyasını Seçin</h3>
-              <p data-i18n="dz_summary_sub">LSA doğal dil algoritması ile otomatik özet çıkarın</p>
-            </div>
-          </div>
-
-          <div id="selected-file-summary" class="selected-file-box" style="display: none;"></div>
-
-          <div class="card" id="card-summary-opts" style="display: none;">
-            <div class="form-row">
-              <div class="form-group">
-                <label data-i18n="label_sentence_count">Cümle Sayısı</label>
-                <input type="number" id="summary-sentences" class="form-control" value="5" min="1" max="30">
-              </div>
-              <div class="form-group">
-                <label data-i18n="label_language">Dil</label>
-                <select id="summary-lang" class="form-control">
-                  <option value="turkish">Türkçe</option>
-                  <option value="english">İngilizce</option>
-                </select>
-              </div>
-            </div>
-            <div style="margin-top: 12px; display: flex; justify-content: flex-end;">
-              <button class="btn btn-primary" onclick="App.processSummary()" data-i18n="btn_generate_summary">Özet Oluştur</button>
-            </div>
-
-            <div id="summary-output-container" style="margin-top: 20px; display: none;">
-              <label style="font-size: 13px; font-weight: 600;" data-i18n="label_summary_output">Özet Çıktısı:</label>
-              <textarea id="summary-text" class="form-control" rows="8" style="margin-top: 8px;" readonly></textarea>
-              <div style="margin-top: 12px; display: flex; justify-content: flex-end;">
-                <button class="btn btn-secondary" onclick="App.saveSummaryText()" data-i18n="btn_save_summary">Özeti Kaydet (.txt)</button>
-              </div>
             </div>
           </div>
         </div>

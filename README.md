@@ -6,7 +6,7 @@ Tamamen offline (internet baglantisi gerektirmeyen) calisan, masaustu tabanli ka
 
 ## Proje Hakkinda
 
-PDF Toolkit, gunluk PDF islemlerini tek bir uygulamada birlestirmeyi amaclayan bir masaustu uygulamasidir. Birden fazla online arac veya farkli yazilim arasinda gecis yapmak yerine, PDF birlestirme, bolme, tablo cikarma, yapay zeka destekli ozetleme ve daha bircok islemi tek bir arayuzden gerceklestirebilirsiniz.
+PDF Toolkit, gunluk PDF islemlerini tek bir uygulamada birlestirmeyi amaclayan bir masaustu uygulamasidir. Birden fazla online arac veya farkli yazilim arasinda gecis yapmak yerine, PDF birlestirme, bolme, tablo cikarma ve daha bircok islemi tek bir arayuzden gerceklestirebilirsiniz.
 
 ## Ozellikler
 
@@ -16,7 +16,6 @@ PDF Toolkit, gunluk PDF islemlerini tek bir uygulamada birlestirmeyi amaclayan b
 | PDF Bolme | Sayfa araligina gore bolme veya her sayfayi ayri dosya olarak cikarma. |
 | Sayfa Duzenleyici | PDF icindeki sayfalari manuel secme, dondurme, silme ve ayri PDF yapma. |
 | Tablo Cikarma | PDF icindeki tablolari tespit edip Excel (.xlsx) formatinda kaydetme. |
-| AI Ozetleme | LSA algoritmasi ile NLTK uzerinden PDF icerigini otomatik ozetleme. |
 | Gorsel -> PDF | JPG, PNG, WebP vb. gorselleri tek bir PDF dosyasina donusturme. |
 | PDF Sikistirma | Gereksiz nesneleri temizleyerek ve icerik sikistirarak dosya boyutunu kucultme. |
 | Filigran Ekleme | Metin veya gorsel tabanli filigran (watermark) ekleme. |
@@ -43,7 +42,6 @@ Proje "Core" (Is mantigi) ve "UI" (Kullanici arayuzu) dahi olmak uzere moduler b
 - pypdf: PDF sikistirma islemleri icin optimize edilmis islevler.
 - pypdfium2: PDF sayfa onizleme rander islemleri.
 - pdfplumber: Matematiksel tablo tespit ve veri cikarma.
-- sumy & NLTK: Dogal dil isleme, metin tokenizasyon ve LSA algoritmasi.
 - ReportLab & Pillow: Sifirdan PDF yazma, cizim katmanlari (filigran) ve gorsel rander.
 
 ### Guvenlik ve Tasarim Kararlari

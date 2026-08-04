@@ -15,7 +15,6 @@ const App = {
     editorPages: [],
     img2pdfFiles: [],
     tableFile: null,
-    summaryFile: null,
     compressFile: null,
     watermarkFile: null,
     metadataFile: null,
@@ -75,46 +74,48 @@ const App = {
   clearCurrentView() {
     switch (this.currentView) {
       case 'merge':
+        this.releaseDroppedFiles(this.state.mergeFiles);
         this.state.mergeFiles = [];
         this.renderMergeList();
         break;
       case 'split':
+        this.releaseDroppedFiles(this.state.splitFile);
         this.state.splitFile = null;
         this.renderSelectedFileBox('split', null, 'selectSplitFile');
         document.getElementById('card-split-opts').style.display = 'none';
         break;
       case 'page_editor':
+        this.releaseDroppedFiles(this.state.editorFile);
         this.state.editorFile = null;
         this.state.editorPages = [];
         this.renderSelectedFileBox('page_editor', null, 'selectPageEditorFile');
         document.getElementById('card-page_editor').style.display = 'none';
         break;
       case 'img2pdf':
+        this.releaseDroppedFiles(this.state.img2pdfFiles);
         this.state.img2pdfFiles = [];
         this.renderImg2PdfList();
         break;
       case 'table':
+        this.releaseDroppedFiles(this.state.tableFile);
         this.state.tableFile = null;
         this.renderSelectedFileBox('table', null, 'selectTableFile');
         document.getElementById('card-table-opts').style.display = 'none';
         break;
-      case 'summary':
-        this.state.summaryFile = null;
-        this.renderSelectedFileBox('summary', null, 'selectSummaryFile');
-        document.getElementById('card-summary-opts').style.display = 'none';
-        document.getElementById('summary-output-container').style.display = 'none';
-        break;
       case 'compress':
+        this.releaseDroppedFiles(this.state.compressFile);
         this.state.compressFile = null;
         this.renderSelectedFileBox('compress', null, 'selectCompressFile');
         document.getElementById('card-compress-opts').style.display = 'none';
         break;
       case 'watermark':
+        this.releaseDroppedFiles(this.state.watermarkFile);
         this.state.watermarkFile = null;
         this.renderSelectedFileBox('watermark', null, 'selectWatermarkFile');
         document.getElementById('card-watermark-opts').style.display = 'none';
         break;
       case 'metadata':
+        this.releaseDroppedFiles(this.state.metadataFile);
         this.state.metadataFile = null;
         this.renderSelectedFileBox('metadata', null, 'selectMetadataFile');
         document.getElementById('card-metadata-opts').style.display = 'none';
@@ -265,7 +266,6 @@ const App = {
     else if (dropzoneId === 'dz-page_editor') this.selectPageEditorFile();
     else if (dropzoneId === 'dz-img2pdf') this.selectImg2PdfFiles();
     else if (dropzoneId === 'dz-table') this.selectTableFile();
-    else if (dropzoneId === 'dz-summary') this.selectSummaryFile();
     else if (dropzoneId === 'dz-compress') this.selectCompressFile();
     else if (dropzoneId === 'dz-watermark') this.selectWatermarkFile();
     else if (dropzoneId === 'dz-metadata') this.selectMetadataFile();
@@ -282,8 +282,6 @@ const App = {
       this.addImg2PdfFiles(filePaths);
     } else if (dropzoneId === 'dz-table') {
       this.setTableFile(filePaths[0]);
-    } else if (dropzoneId === 'dz-summary') {
-      this.setSummaryFile(filePaths[0]);
     } else if (dropzoneId === 'dz-compress') {
       this.setCompressFile(filePaths[0]);
     } else if (dropzoneId === 'dz-watermark') {
@@ -409,7 +407,8 @@ const App = {
   },
 
   removeMergeFile(index) {
-    this.state.mergeFiles.splice(index, 1);
+    const removed = this.state.mergeFiles.splice(index, 1)[0];
+    this.releaseDroppedFiles(removed);
     this.renderMergeList();
   },
 
@@ -861,7 +860,8 @@ const App = {
   },
 
   removeImg2PdfFile(index) {
-    this.state.img2pdfFiles.splice(index, 1);
+    const removed = this.state.img2pdfFiles.splice(index, 1)[0];
+    this.releaseDroppedFiles(removed);
     this.renderImg2PdfList();
   },
 
@@ -880,7 +880,9 @@ const App = {
 
       if (res && res.success) {
         this.toast(I18N.t("img2pdf_success", "Images converted to PDF!"), "success");
+        const consumed = this.state.img2pdfFiles;
         this.state.img2pdfFiles = [];
+        this.releaseDroppedFiles(consumed);
         this.renderImg2PdfList();
       } else {
         this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
@@ -930,87 +932,6 @@ const App = {
       } else {
         this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
       }
-    } finally {
-      this.hideLoading();
-      this.state._operationInProgress = false;
-    }
-  },
-
-  // ── 6. AI SUMMARY ──
-  async selectSummaryFile() {
-    const files = await API.selectFiles('pdf');
-    if (files && files.length > 0) {
-      this.setSummaryFile(files[0]);
-    }
-  },
-
-  async setSummaryFile(path) {
-    if (!path || !path.toLowerCase().endsWith('.pdf')) return;
-    this.state.summaryFile = path;
-    // Reset any previously generated summary so it cannot leak onto a newly
-    // selected file: neither be shown, nor be saved under the new file's name.
-    document.getElementById('summary-text').value = '';
-    document.getElementById('summary-output-container').style.display = 'none';
-    await this.renderSelectedFileBox('summary', path, 'selectSummaryFile', () => this.state.summaryFile === path);
-    // Stale-load guard: a "Temizle" during the async render has cleared the
-    // selection; don't re-open the options card for a now-cleared file.
-    if (this.state.summaryFile === path) {
-      document.getElementById('card-summary-opts').style.display = 'block';
-    }
-  },
-
-  async processSummary() {
-    if (this.state._operationInProgress) return;
-    if (!this.state.summaryFile) return;
-
-    this.state._operationInProgress = true;
-    try {
-      const rawSentences = parseInt(document.getElementById('summary-sentences')?.value || '5', 10);
-      const sentences = Number.isNaN(rawSentences) ? 5 : Math.max(1, rawSentences);
-      const langEl = document.getElementById('summary-lang');
-      const lang = langEl ? langEl.value : "turkish";
-
-      this.showLoading(I18N.t("summary_generating", "Generating summary..."));
-      const res = await API.summarizePdf(this.state.summaryFile, sentences, lang);
-
-      if (res && res.success) {
-        document.getElementById('summary-text').value = res.summary;
-        document.getElementById('summary-output-container').style.display = 'block';
-        this.toast(I18N.t("success", "Summary generated!"), "success");
-      } else {
-        // Clear any stale summary so a failed regeneration never leaves the
-        // previous file's text on screen labelled as the current result.
-        document.getElementById('summary-text').value = '';
-        document.getElementById('summary-output-container').style.display = 'none';
-        this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
-      }
-    } finally {
-      this.hideLoading();
-      this.state._operationInProgress = false;
-    }
-  },
-
-  async saveSummaryText() {
-    if (this.state._operationInProgress) return;
-    const text = document.getElementById('summary-text').value;
-    if (!text) return;
-
-    this.state._operationInProgress = true;
-    try {
-      const base = this.getBaseFileName(this.state.summaryFile, "summary");
-      const savePath = await API.selectSaveFile(`${base}_summary.txt`, "txt");
-      if (!savePath) return;
-
-      this.showLoading(I18N.t("processing", "Processing..."));
-      const res = await API.saveTextFile(savePath, text);
-
-      if (res && res.success) {
-        this.toast(I18N.t("summary_saved", "Summary saved"), "success");
-      } else {
-        this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Kaydetme hatası'}`, "error");
-      }
-    } catch (e) {
-      this.toast(`${I18N.t('error', 'Error')}: ${e.message || e}`, "error");
     } finally {
       this.hideLoading();
       this.state._operationInProgress = false;
@@ -1296,6 +1217,13 @@ const App = {
   },
 
   // ── UI Utilities ──
+  releaseDroppedFiles(paths) {
+    const list = Array.isArray(paths) ? paths : [paths];
+    list.forEach(p => {
+      if (p) API.releaseDroppedFile(p);
+    });
+  },
+
   naturalSortFiles(paths) {
     if (!Array.isArray(paths) || paths.length < 2) return paths;
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });

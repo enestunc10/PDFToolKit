@@ -11,6 +11,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from pypdf import PdfReader, PdfWriter
 import os
 import io
+import sys
 import math
 import logging
 import threading
@@ -22,12 +23,38 @@ from src.core.safety import (
 
 logger = logging.getLogger(__name__)
 
+_FONTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+_BUNDLED_FONT_NAME = "DejaVuSans"
+_BUNDLED_FONT_FILE = "DejaVuSans.ttf"
 
 _cached_font_name = None
 _font_lock = threading.Lock()
 
+
+def _bundled_font_path(filename):
+    """Resolve a bundled font file, honoring frozen (PyInstaller) layouts."""
+    candidate_dirs = []
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            candidate_dirs.append(os.path.join(meipass, "src", "core", "fonts"))
+    candidate_dirs.append(_FONTS_DIR)
+    for directory in candidate_dirs:
+        candidate = os.path.join(directory, filename)
+        if os.path.exists(candidate):
+            return candidate
+    return None
+
+
 def register_fonts():
-    """Register system fonts for use in watermarks (cached after first call)."""
+    """Register the bundled OFL font for watermarks (cached after first call).
+
+    Only the bundled DejaVu Sans is ever used to draw watermarks, so only its
+    (OFL-licensed) subset can be embedded into generated PDFs. No proprietary
+    font — not even PDF base-14 names like Helvetica — is ever emitted. If the
+    bundled font is missing or cannot be registered, this raises rather than
+    silently falling back to another font.
+    """
     global _cached_font_name
     if _cached_font_name is not None:
         return _cached_font_name
@@ -36,48 +63,21 @@ def register_fonts():
         if _cached_font_name is not None:
             return _cached_font_name
 
-        font_registered = False
-        
-        # Try to register the bundled font
-        font_paths = [
-            ("BundledFont","fonts/bundled.ttf"),
-            ("BundledFont","fonts/bundled.ttf"),
-            ("DejaVuSans", "fonts/bundled.ttf"),
-        ]
-        
-        for font_name, font_path in font_paths:
-            if os.path.exists(font_path):
-                try:
-                    pdfmetrics.registerFont(TTFont(font_name, font_path))
-                    font_registered = font_name
-                    break
-                except Exception as e:
-                    logger.debug(f"Font registration skipped ({font_name}): {e}")
-        
-        _cached_font_name = font_registered or "DejaVuSans"
+        font_path = _bundled_font_path(_BUNDLED_FONT_FILE)
+        if font_path is None:
+            raise RuntimeError(
+                f"Bundled font {_BUNDLED_FONT_FILE} bulunamadı. "
+                "Filigran için gerekli OFL fontu eksik."
+            )
+        try:
+            pdfmetrics.registerFont(TTFont(_BUNDLED_FONT_NAME, font_path))
+        except Exception as e:
+            raise RuntimeError(
+                f"Bundled font {_BUNDLED_FONT_FILE} kaydedilemedi: {e}"
+            ) from e
+
+        _cached_font_name = _BUNDLED_FONT_NAME
         return _cached_font_name
-
-
-def _sanitize_text_for_standard_font(text):
-    turkish_map = {
-        'ş': 's', 'Ş': 'S',
-        'ğ': 'g', 'Ğ': 'G',
-        'ı': 'i', 'İ': 'I',
-        'ç': 'c', 'Ç': 'C',
-        'ö': 'o', 'Ö': 'O',
-        'ü': 'u', 'Ü': 'U'
-    }
-    res = []
-    for char in text:
-        if char in turkish_map:
-            res.append(turkish_map[char])
-        else:
-            try:
-                char.encode('latin-1')
-                res.append(char)
-            except UnicodeEncodeError:
-                res.append('?')
-    return "".join(res)
 
 
 def create_watermark_pdf(width, height, text=None, image_path=None,
@@ -133,7 +133,13 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
             width / scale, height / scale, width, height, MAX_WATERMARK_AREA,
         )
 
-    c = canvas.Canvas(buffer, pagesize=(width, height))
+    font_name = register_fonts()
+    c = canvas.Canvas(
+        buffer,
+        pagesize=(width, height),
+        initialFontName=font_name,
+        initialFontSize=font_size,
+    )
     
     # Parse hex color
     if isinstance(color, str) and color.startswith('#') and len(color) == 7:
@@ -147,9 +153,6 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
         r, g, b = 0.5, 0.5, 0.5
     
     if has_text:
-        font_name = register_fonts()
-        if font_name == "BundledFont":
-            text = _sanitize_text_for_standard_font(text)
         c.setFont(font_name, font_size)
         c.setFillColor(Color(r, g, b, alpha=opacity))
         

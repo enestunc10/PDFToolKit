@@ -36,7 +36,6 @@ dummy*.pdf
 *_extracted*.pdf
 *_deleted*.pdf
 *_converted*.pdf
-*_summary.txt
 *_metadata*.pdf
 *_watermarked*.pdf
 *_tables.xlsx
@@ -59,9 +58,6 @@ tests/
 
 # Logs
 *.log
-
-# NLTK data (bundled)
-nltk_data/
 
 # Tesseract (if bundled in project)
 tesseract/

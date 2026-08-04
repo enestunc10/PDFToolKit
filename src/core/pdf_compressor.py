@@ -367,7 +367,12 @@ def compress_pdf_rasterize(input_path, output_path, dpi=150, quality=60, graysca
                 logger.warning(f"Metadata post-processing skipped in rasterize: {ex}")
                 
             return True
-        return False
+        # Zero rasterized pages means the whole input failed to render. That is
+        # an error, not an empty success: raise so callers never observe a
+        # "successful" rasterize that produced no output file.
+        raise ValueError(
+            "Görselleştirilerek sıkıştırma çıktı üretemedi: hiçbir sayfa işlenemedi."
+        )
     except Exception as e:
         logger.error(f"Rasterization compression error: {e}", exc_info=True)
         raise Exception(f"Görselleştirerek sıkıştırma hatası: {str(e)}") from e

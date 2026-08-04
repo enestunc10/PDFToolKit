@@ -34,7 +34,6 @@ from src.core.pdf_merge import merge_pdfs
 from src.core.pdf_split import split_pdf
 from src.core.pdf_page_editor import apply_all_edits, extract_pages, delete_pages
 from src.core.table_extractor import extract_tables
-from src.core.summarize import ensure_nltk_data, summarize_pdf
 from src.core.img_to_pdf import convert_images_to_pdf
 from src.core.pdf_compressor import compress_pdf
 from src.core.pdf_watermark import add_watermark
@@ -50,6 +49,11 @@ _OPERATION_LOCK = threading.Lock()
 # Separate lock for drop operations so large base64 decode + disk write
 # doesn't block PDF processing operations (merge/split/compress/etc.).
 _DROP_LOCK = threading.Lock()
+
+# Upper bound on simultaneously tracked active drops. The frontend releases
+# files explicitly (see release_dropped_file); this cap only guards against a
+# session where releases are never called, evicting the OLDEST entries first.
+_MAX_ACTIVE_DROPS = 2048
 
 _PLACEHOLDER_WIDTH = 240
 _PLACEHOLDER_HEIGHT = 340
@@ -182,9 +186,11 @@ class BridgeAPI:
         self._window = None
         self.translator = Translator()
         # File names of dropped files that have been handed to the frontend.
-        # The 24h cleanup must not delete a file the UI still references, so
-        # these are exempt until they are old enough to be safely forgotten.
-        self._active_drops = set()
+        # The 24h cleanup must never delete a file the UI still references, so
+        # these stay exempt until the frontend releases them explicitly (see
+        # release_dropped_file). Implemented as an insertion-ordered dict (an
+        # ordered set) so the oldest entries can be evicted when the cap is hit.
+        self._active_drops = {}
 
     def set_window(self, window):
         self._window = window
@@ -283,9 +289,16 @@ class BridgeAPI:
                 drop_dir = os.path.join(tempfile.gettempdir(), "pdftoolkit_drops")
                 os.makedirs(drop_dir, exist_ok=True)
 
-                # Clean up dropped files/folders older than 24 hours, but never delete a
-                # file that was already handed to the frontend (it may still be
-                # referenced in a merge/editor list) until it is > 7 days old.
+                # Clean up dropped files/folders older than 24 hours. Files the
+                # frontend still references (in _active_drops) are NEVER
+                # auto-deleted: the UI does not report when it is done with a
+                # file, so a time-based exemption would risk deleting a file a
+                # merge/editor list still holds. Released files (see
+                # release_dropped_file) become eligible for this sweep.
+                #
+                # Each dropped file lives in its own subdirectory
+                # (drop_dir/<uuid8>/<name>), so a subdirectory is protected
+                # whenever any file inside it is still actively referenced.
                 now = time.time()
                 try:
                     for old_item in os.listdir(drop_dir):
@@ -296,11 +309,12 @@ class BridgeAPI:
                             continue
                         if stat.st_mtime >= now - 86400:
                             continue
-                        if old_path in self._active_drops or old_item in self._active_drops:
-                            if stat.st_mtime >= now - 7 * 86400:
-                                continue
-                            self._active_drops.discard(old_path)
-                            self._active_drops.discard(old_item)
+                        protected = any(
+                            p == old_path or p.startswith(old_path + os.sep)
+                            for p in self._active_drops
+                        )
+                        if protected:
+                            continue
                         if os.path.isdir(old_path):
                             import shutil
                             shutil.rmtree(old_path, ignore_errors=True)
@@ -354,12 +368,31 @@ class BridgeAPI:
                     f.write(file_bytes)
 
                 norm_target = normalize_path(target_path)
-                self._active_drops.add(norm_target)
+                self._active_drops[norm_target] = None
+                # Safety valve only: if releases are never called (crash/leak),
+                # bound the tracking set by evicting the oldest entries.
+                while len(self._active_drops) > _MAX_ACTIVE_DROPS:
+                    self._active_drops.pop(next(iter(self._active_drops)), None)
 
                 return {"success": True, "file_path": norm_target}
             except Exception as e:
                 logger.error(f"Error saving dropped file: {e}")
                 return {"success": False, "error": _friendly_pdf_error(e, str(e))}
+
+    def release_dropped_file(self, file_path: str) -> Dict[str, Any]:
+        """Release a dropped file the frontend no longer references.
+
+        Called when a file is removed from a UI list or the workspace is
+        cleared. Once released, the file becomes eligible for the 24-hour temp
+        cleanup on the next drop. Native (non-dropped) paths are no-ops.
+        """
+        try:
+            clean_path = normalize_path(file_path)
+            self._active_drops.pop(clean_path, None)
+            return {"success": True}
+        except Exception as e:
+            logger.error(f"Error releasing dropped file: {e}")
+            return {"success": False, "error": str(e)}
 
     def save_text_file(self, file_path: str, content: str) -> Dict[str, Any]:
         """Saves text content to specified file path."""
@@ -730,33 +763,6 @@ class BridgeAPI:
             if extracted_count == 0:
                 return {"success": False, "error": "Belgede tablo bulunamadı.", "extracted_count": 0}
             return {"success": True, "extracted_count": extracted_count, "output_path": clean_output}
-        except Exception as e:
-            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
-
-    def summarize_pdf(self, file_path: str, sentence_count: int = 5, language: str = "turkish") -> Dict[str, Any]:
-        """Generate AI text summary of PDF.
-
-        Deliberately NOT @_serialized: the initial NLTK bootstrap
-        (ensure_nltk_data) can block up to 60s waiting for the startup
-        background install to finish. Holding the shared operation lock during
-        that wait would freeze every other PDF operation (merge/split/compress/
-        thumbnails, ...) behind the summary. The lock is therefore taken only
-        around the short, file-safe summarization itself, AFTER NLTK data has
-        been (boundedly) guaranteed.
-        """
-        try:
-            clean_file = normalize_path(file_path)
-
-            if not os.path.isfile(clean_file):
-                return {"success": False, "error": f"Dosya bulunamadı: {os.path.basename(clean_file)}"}
-
-            # Ensure NLTK data BEFORE taking the operation lock: this may wait
-            # for the in-progress background install and must not serialize.
-            ensure_nltk_data()
-
-            with _OPERATION_LOCK:
-                summary_text = summarize_pdf(clean_file, sentence_count=sentence_count, language=language)
-            return {"success": True, "summary": summary_text}
         except Exception as e:
             return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 

@@ -6,7 +6,7 @@ A comprehensive PDF processing toolkit that runs completely offline (no internet
 
 ## About the Project
 
-PDF Toolkit is a desktop application designed to combine daily PDF operations into a single tool. Instead of switching between multiple online tools or different software, you can perform PDF merging, splitting, table extraction, AI-powered summarization, and many other tasks through a single interface.
+PDF Toolkit is a desktop application designed to combine daily PDF operations into a single tool. Instead of switching between multiple online tools or different software, you can perform PDF merging, splitting, table extraction, and many other tasks through a single interface.
 
 ## Features
 
@@ -16,7 +16,6 @@ PDF Toolkit is a desktop application designed to combine daily PDF operations in
 | PDF Split | Split a PDF based on page ranges or extract each page as a separate file. |
 | Page Editor | Manually select, rotate, delete, or extract pages from a PDF. |
 | Table Extraction | Detect tables within a PDF and save them in Excel (.xlsx) format. |
-| AI Summarization | Automatically summarize PDF content using the LSA algorithm via NLTK. |
 | Image to PDF | Convert images (JPG, PNG, WebP, etc.) into a single PDF document. |
 | PDF Compression | Reduce file size by removing redundant objects and compressing content. |
 | Add Watermark | Add text or image-based watermarks to the PDF. |
@@ -43,7 +42,6 @@ The project is structured modularly, split into "Core" (business logic) and "UI"
 - pypdf: Optimized functions for PDF compression.
 - pypdfium2: PDF page preview rendering.
 - pdfplumber: Mathematical table detection and data extraction.
-- sumy & NLTK: Natural language processing, text tokenization, and LSA algorithm.
 - ReportLab & Pillow: Drawing layers (watermarks), PDF writing from scratch, and image rendering.
 
 ### Security and Design Decisions

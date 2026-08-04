@@ -5,33 +5,12 @@ Uses PyWebView for offline, local minimalist web UI desktop application.
 
 import os
 import sys
-import threading
 import logging
 import webview
 from src.bridge.app_api import BridgeAPI
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("PDFToolKit")
-
-
-def _ensure_nltk_data_in_background():
-    """
-    Best-effort background installation of the NLTK tokenizer data needed by
-    the summarizer. Runs off the main thread so app startup is not delayed and
-    offline systems are unaffected (a missing download is tolerated silently).
-    """
-    try:
-        from src.core.summarize import install_nltk_data
-    except Exception:
-        return
-
-    def _worker():
-        try:
-            install_nltk_data()
-        except Exception as e:
-            logger.warning(f"NLTK data installation skipped: {e}")
-
-    threading.Thread(target=_worker, daemon=True).start()
 
 
 # NOTE on navigation confinement: pywebview 6 does not expose a URL-interception
@@ -42,7 +21,6 @@ def _ensure_nltk_data_in_background():
 
 
 def main():
-    _ensure_nltk_data_in_background()
     api = BridgeAPI()
     
     # Absolute path to web/index.html

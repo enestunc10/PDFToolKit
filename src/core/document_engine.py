@@ -529,12 +529,17 @@ class PDFDocumentEngine:
             try:
                 if is_rasterize:
                     dpi = compression_config.get('dpi', 150)
-                    compress_pdf_rasterize(staged_output, temp_output, dpi=dpi, quality=quality, grayscale=grayscale)
+                    ok = compress_pdf_rasterize(staged_output, temp_output, dpi=dpi, quality=quality, grayscale=grayscale)
                 else:
-                    compress_pdf(staged_output, temp_output, quality=quality, grayscale=grayscale)
+                    ok = compress_pdf(staged_output, temp_output, quality=quality, grayscale=grayscale)
 
-                if os.path.exists(temp_output):
-                    os.replace(temp_output, clean_output)
+                # Defensive: a compression step must either raise or produce an
+                # output file. Treat a missing output as a failure instead of
+                # silently returning success with no file at clean_output.
+                if not ok or not os.path.exists(temp_output):
+                    raise RuntimeError("Sıkıştırma adımı çıktı dosyası üretemedi.")
+
+                os.replace(temp_output, clean_output)
                 # The staged transform is consumed by compression; drop it so
                 # a successful operation leaves no stray temp sibling.
                 try:
@@ -662,6 +667,7 @@ class PDFDocumentEngine:
 
         output_files = []
         staged_parts = []
+        placed_outputs = []
 
         try:
             with open(clean_input, 'rb') as f:
@@ -797,12 +803,22 @@ class PDFDocumentEngine:
 
             for temp_path, final_path in staged_parts:
                 os.replace(temp_path, final_path)
+                placed_outputs.append(final_path)
 
         except Exception:
             for temp_path, _ in staged_parts:
                 try:
                     if os.path.exists(temp_path):
                         os.remove(temp_path)
+                except OSError:
+                    pass
+            # Remove parts already committed to their final names so a failure
+            # partway through the commit loop cannot leave a half-finished set
+            # of split files behind: the split is all-or-nothing.
+            for final_path in placed_outputs:
+                try:
+                    if os.path.exists(final_path):
+                        os.remove(final_path)
                 except OSError:
                     pass
             raise

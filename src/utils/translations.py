@@ -20,7 +20,6 @@ class Translator:
                 "nav_merge": "PDF Birleştir",
                 "nav_split": "PDF Böl",
                 "nav_table": "Tablo Çıkarma",
-                "nav_summary": "AI Özet",
                 "nav_img2pdf": "Görüntüyü PDF Yap",
                 "nav_compress": "PDF Sıkıştır",
                 "nav_watermark": "Filigran (Watermark)",
@@ -76,15 +75,6 @@ class Translator:
                 "label_extract_pages": "Çıkarılacak Sayfalar",
                 "btn_extract_tables": "Tabloları Excel'e Çıkar",
 
-                # ── Summary ──
-                "dz_summary_title": "Özetlenecek PDF Dosyasını Seçin",
-                "dz_summary_sub": "LSA doğal dil algoritması ile otomatik özet çıkarın",
-                "label_sentence_count": "Cümle Sayısı",
-                "label_language": "Dil",
-                "btn_generate_summary": "Özet Oluştur",
-                "label_summary_output": "Özet Çıktısı:",
-                "btn_save_summary": "Özeti Kaydet (.txt)",
-
                 # ── Compress ──
                 "dz_compress_title": "Sıkıştırılacak PDF Dosyasını Seçin",
                 "label_compress_level": "Sıkıştırma Seviyesi",
@@ -134,7 +124,6 @@ class Translator:
                 "desc_page_editor": "Sayfaları görsel olarak sıralayın, döndürün, silin veya ayırın.",
                 "desc_img2pdf": "JPG, PNG ve WebP görsellerinizi tek bir PDF belgesine dönüştürün.",
                 "desc_table": "PDF içindeki tabloları otomatik tespit edip Excel (.xlsx) dosyasına aktarın.",
-                "desc_summary": "Yapay zeka destekli LSA algoritması ile PDF içeriğini otomatik özetleyin.",
                 "desc_compress": "Kaliteden ödün vermeden PDF dosya boyutunu küçültün.",
                 "desc_watermark": "Belgelerinize metin veya görsel filigranı ekleyin.",
                 "desc_metadata": "Başlık, Yazar ve Konu gibi belge meta verilerini görüntüleyin ve güncelleyin.",
@@ -150,7 +139,6 @@ class Translator:
                 "nav_merge": "Merge PDF",
                 "nav_split": "Split PDF",
                 "nav_table": "Extract Table",
-                "nav_summary": "AI Summary",
                 "nav_img2pdf": "Image to PDF",
                 "nav_compress": "Compress PDF",
                 "nav_watermark": "Watermark",
@@ -206,15 +194,6 @@ class Translator:
                 "label_extract_pages": "Pages to Extract",
                 "btn_extract_tables": "Extract Tables to Excel",
 
-                # ── Summary ──
-                "dz_summary_title": "Select PDF File to Summarize",
-                "dz_summary_sub": "Automatically summarize text with LSA algorithm",
-                "label_sentence_count": "Sentence Count",
-                "label_language": "Language",
-                "btn_generate_summary": "Generate Summary",
-                "label_summary_output": "Summary Output:",
-                "btn_save_summary": "Save Summary (.txt)",
-
                 # ── Compress ──
                 "dz_compress_title": "Select PDF File to Compress",
                 "label_compress_level": "Compression Level",
@@ -264,7 +243,6 @@ class Translator:
                 "desc_page_editor": "Reorder, rotate, delete, or extract PDF pages visually.",
                 "desc_img2pdf": "Convert JPG, PNG, and WebP images into a PDF document.",
                 "desc_table": "Automatically extract tables from PDF into an Excel (.xlsx) spreadsheet.",
-                "desc_summary": "Generate automatic text summaries using AI-powered LSA algorithms.",
                 "desc_compress": "Reduce PDF file size without sacrificing quality.",
                 "desc_watermark": "Add text or image watermarks to your PDF documents.",
                 "desc_metadata": "View and update document metadata such as Title, Author, and Subject.",
