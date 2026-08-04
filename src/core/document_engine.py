@@ -146,6 +146,50 @@ def _sanitize_page_resources(page, reader_pdf=None):
         page[NameObject('/Annots')] = ArrayObject()
 
 
+def _repair_page_resources(page, reader_pdf=None):
+    """
+    Deeper repair than _sanitize_page_resources, used by the watermark retry path.
+
+    Drops ONLY the broken/dangling entries inside the page's resource
+    sub-dictionaries (e.g. a /Font entry pointing at an unresolvable object)
+    instead of wiping the whole /Resources, so the original fonts and images on
+    the page survive when pypdf's merge_page chokes on a malformed entry.
+    """
+    from pypdf.generic import DictionaryObject, NullObject, NameObject, IndirectObject
+
+    try:
+        resources = page[NameObject('/Resources')].get_object()
+    except Exception:
+        resources = None
+    if not isinstance(resources, DictionaryObject):
+        page[NameObject('/Resources')] = DictionaryObject()
+        return
+
+    for sub_key in ('/ExtGState', '/ColorSpace', '/Pattern', '/Shading', '/XObject', '/Font', '/Properties'):
+        nk = NameObject(sub_key)
+        try:
+            sub = resources.raw_get(nk).get_object()
+        except Exception:
+            continue
+        if not isinstance(sub, DictionaryObject):
+            continue
+
+        clean = DictionaryObject()
+        for entry_key, entry_val in sub.items():
+            # Wire reader references first so valid entries resolve and are kept;
+            # only genuinely unresolvable entries are dropped.
+            if isinstance(entry_val, IndirectObject) and getattr(entry_val, 'pdf', None) is None and reader_pdf is not None:
+                entry_val.pdf = reader_pdf
+            try:
+                resolved = entry_val.get_object()
+            except Exception:
+                resolved = None
+            if resolved is None or isinstance(resolved, NullObject):
+                continue
+            clean[entry_key] = entry_val
+        resources[nk] = clean
+
+
 class MetadataPolicy:
     """Encapsulates metadata handling strategy for PDF operations."""
     PRESERVE = "preserve"
@@ -300,10 +344,6 @@ class PDFDocumentEngine:
                 # Apply watermark if requested
                 if watermark_config:
                     from src.core.pdf_watermark import create_watermark_pdf
-                    # NameObject is imported at module scope; importing it here
-                    # too would shadow the module-level name for the whole
-                    # transform() body and break the /Rotate normalization above.
-                    from pypdf.generic import DictionaryObject
 
                     _sanitize_page_resources(page, reader_pdf=reader)
 
@@ -344,9 +384,23 @@ class PDFDocumentEngine:
                     try:
                         page.merge_page(wm_page)
                     except Exception as e:
-                        logger.warning("Filigran birleştirilirken sayfa kaynaklarında hata oluştu (%s), kaynaklar sıfırlanıp tekrar deneniyor", e)
-                        page[NameObject('/Resources')] = DictionaryObject()
-                        page.merge_page(wm_page)
+                        logger.warning(
+                            "Filigran birleştirilirken sayfa kaynaklarında hata oluştu (%s); "
+                            "bozuk kaynak girdileri temizlenip tekrar deneniyor", e
+                        )
+                        # Repair the page's resources instead of wiping them: only the
+                        # broken/dangling entries are dropped so the original content
+                        # (fonts, images) is preserved. If the retry also fails, abort
+                        # rather than silently emitting a page whose /Resources were
+                        # emptied (blank/garbled page that "succeeds").
+                        _repair_page_resources(page, reader_pdf=reader)
+                        try:
+                            page.merge_page(wm_page)
+                        except Exception as e2:
+                            raise RuntimeError(
+                                "Filigran sayfaya birleştirilemedi: sayfa kaynakları "
+                                "onarılamayacak kadar bozuk."
+                            ) from e2
 
             # keeps a .pdf extension (compress_pdf/compress_pdf_rasterize
             # re-validate the input extension). The user-chosen output path is
