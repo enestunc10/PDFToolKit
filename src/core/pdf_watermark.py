@@ -225,9 +225,11 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
     c.save()
     buffer.seek(0)
     return buffer.read()
-def add_watermark(input_path, output_path, watermark_config, strip_metadata=False):
+def add_watermark(input_path, output_path, watermark_config, strip_metadata=False, warnings=None):
     """
     Apply watermark to PDF via PDFDocumentEngine.
+    ``warnings`` (optional mutable list) receives human-readable notes about
+    pages the watermark could not be applied to (e.g. undeterminable size).
     """
     from src.core.document_engine import PDFDocumentEngine, MetadataPolicy
     policy = MetadataPolicy(MetadataPolicy.STRIP if strip_metadata else MetadataPolicy.PRESERVE)
@@ -235,7 +237,8 @@ def add_watermark(input_path, output_path, watermark_config, strip_metadata=Fals
         input_path=input_path,
         output_path=output_path,
         watermark_config=watermark_config,
-        metadata_policy=policy
+        metadata_policy=policy,
+        warnings=warnings
     )
 
 

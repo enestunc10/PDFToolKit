@@ -317,7 +317,8 @@ class PDFDocumentEngine:
         edits: Optional[Dict[str, Any]] = None,
         watermark_config: Optional[Dict[str, Any]] = None,
         compression_config: Optional[Dict[str, Any]] = None,
-        metadata_policy: Optional[MetadataPolicy] = None
+        metadata_policy: Optional[MetadataPolicy] = None,
+        warnings: Optional[List[str]] = None
     ) -> bool:
         """
         Single-pass transformation pipeline for a single PDF.
@@ -448,10 +449,13 @@ class PDFDocumentEngine:
                         page_index=page_num,
                     )
                     if geom is None:
-                        logger.warning(
-                            f"Filigran bu sayfa için atlandı: sayfa boyutları "
-                            f"belirlenemedi (sayfa {out_idx + 1})."
+                        msg = (
+                            f"Filigran {out_idx + 1}. sayfa için atlandı: sayfa "
+                            f"boyutları belirlenemedi."
                         )
+                        logger.warning(msg)
+                        if warnings is not None:
+                            warnings.append(msg)
                         continue
                     pw, ph, ll_x, ll_y = geom
 
@@ -501,6 +505,12 @@ class PDFDocumentEngine:
                                 "Filigran sayfaya birleştirilemedi: sayfa kaynakları "
                                 "onarılamayacak kadar bozuk."
                             ) from e2
+
+            # Apply the metadata policy before writing. Without this, every
+            # transform operation (rotate/reorder/delete/extract/watermark)
+            # silently discarded the source document info (Title/Author/...):
+            # the writer only carried pypdf's default /Producer.
+            metadata_policy.apply(reader, writer)
 
             # keeps a .pdf extension (compress_pdf/compress_pdf_rasterize
             # re-validate the input extension). The user-chosen output path is

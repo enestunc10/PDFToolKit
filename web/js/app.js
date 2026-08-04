@@ -974,7 +974,12 @@ const App = {
 
       if (res && res.success) {
         const savings = (typeof res.savings_pct === 'number' && isFinite(res.savings_pct)) ? res.savings_pct : 0;
-        this.toast(`${I18N.t('compress_success', 'PDF Compressed!')} Savings: %${savings}`, "success");
+        if (savings < 0) {
+          const grown = Math.abs(savings);
+          this.toast(`${I18N.t('compress_grew', 'Compression increased the file size!')} ${grown.toFixed(1)}% ${I18N.t('bigger', 'bigger.')}`, "warning");
+        } else {
+          this.toast(`${I18N.t('compress_success', 'PDF Compressed!')} Savings: %${savings}`, "success");
+        }
       } else {
         this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
       }
@@ -1071,6 +1076,9 @@ const App = {
 
       if (res && res.success) {
         this.toast(I18N.t("wm_success", "Watermark applied successfully!"), "success");
+        if (res.warnings && res.warnings.length > 0) {
+          this.toast(res.warnings.join(" "), "warning");
+        }
       } else {
         this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
       }
@@ -1239,8 +1247,10 @@ const App = {
     const pathStr = (typeof filePath === 'object' && filePath.path) ? filePath.path : String(filePath);
     const name = pathStr.split(/[/\\]/).pop();
     if (!name) return fallback;
-    let base = name.replace(/\.[^/.]+$/, "");
-    base = base.replace(/^[a-f0-9]{8}_/, "");
+    // Only the file's own name survives here: dropped files keep their original
+    // name (the 8-hex uuid lives in the drop subdirectory, not in the filename),
+    // so a real file like "a1b2c3d4_report.pdf" must NOT lose its prefix.
+    const base = name.replace(/\.[^/.]+$/, "");
     return base.trim() || fallback;
   },
 

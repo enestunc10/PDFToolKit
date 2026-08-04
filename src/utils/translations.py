@@ -82,6 +82,8 @@ class Translator:
                 "opt_compress_medium": "Dengeli Sıkıştırma (Önerilen)",
                 "opt_compress_high": "Yüksek Sıkıştırma (Küçük Boyut)",
                 "btn_compress": "PDF'i Sıkıştır",
+                "compress_grew": "Sıkıştırma dosya boyutunu artırdı!",
+                "bigger": "daha büyük.",
 
                 # ── Metadata ──
                 "dz_metadata_title": "Meta Verisi Düzenlenecek PDF'i Seçin",
@@ -201,6 +203,8 @@ class Translator:
                 "opt_compress_medium": "Balanced Compression (Recommended)",
                 "opt_compress_high": "High Compression (Small Size)",
                 "btn_compress": "Compress PDF",
+                "compress_grew": "Compression increased the file size!",
+                "bigger": "bigger.",
 
                 # ── Metadata ──
                 "dz_metadata_title": "Select PDF File to Edit Metadata",

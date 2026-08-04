@@ -33,6 +33,14 @@ def get_page_info(pdf_path, page_num):
             width = float(mediabox.width)
             height = float(mediabox.height)
 
+            # A page's /Rotate changes how it is DISPLAYED: a landscape MediaBox
+            # with /Rotate 90 or 270 is shown as portrait (and vice versa). The
+            # orientation/dimensions reported here must match what the reader
+            # sees, so account for /Rotate (width/height swap on 90/270).
+            rotate = int(page.rotation or 0) % 360
+            if rotate in (90, 270):
+                width, height = height, width
+
             orientation = "Yatay" if width > height else "Dikey"
 
             return {

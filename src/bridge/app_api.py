@@ -58,6 +58,12 @@ _MAX_ACTIVE_DROPS = 2048
 _PLACEHOLDER_WIDTH = 240
 _PLACEHOLDER_HEIGHT = 340
 
+# Upper bound on pixels for a SINGLE thumbnail. Thumbnails are shown at ~150px
+# in the page editor grid, so anything beyond ~250k pixels (≈500x500) is wasted
+# resolution that bloats the base64 bridge response. This also bounds
+# pathological /MediaBox sizes that would otherwise render a huge bitmap.
+_MAX_THUMBNAIL_PIXELS = 250_000
+
 
 @lru_cache(maxsize=1)
 def _failed_page_placeholder() -> str:
@@ -385,14 +391,20 @@ class BridgeAPI:
         Called when a file is removed from a UI list or the workspace is
         cleared. Once released, the file becomes eligible for the 24-hour temp
         cleanup on the next drop. Native (non-dropped) paths are no-ops.
+
+        Runs under _DROP_LOCK: save_dropped_file iterates _active_drops during
+        its cleanup sweep while holding that same lock, so an unlocked pop here
+        would race it ("dictionary changed size during iteration") and abort the
+        incoming drop save.
         """
-        try:
-            clean_path = normalize_path(file_path)
-            self._active_drops.pop(clean_path, None)
-            return {"success": True}
-        except Exception as e:
-            logger.error(f"Error releasing dropped file: {e}")
-            return {"success": False, "error": str(e)}
+        with _DROP_LOCK:
+            try:
+                clean_path = normalize_path(file_path)
+                self._active_drops.pop(clean_path, None)
+                return {"success": True}
+            except Exception as e:
+                logger.error(f"Error releasing dropped file: {e}")
+                return {"success": False, "error": "Dosya serbest bırakılırken bir hata oluştu."}
 
     def save_text_file(self, file_path: str, content: str) -> Dict[str, Any]:
         """Saves text content to specified file path."""
@@ -490,9 +502,9 @@ class BridgeAPI:
                         # Cap rendered pixels BEFORE rendering: a malicious/huge
                         # /MediaBox at a high scale would otherwise allocate a
                         # massive bitmap. Compute the largest scale that stays
-                        # under MAX_PDF_PAGES-class pixel budget.
+                        # under the thumbnail pixel budget.
                         page_w, page_h = page.get_size()
-                        max_pixels = 80_000_000
+                        max_pixels = _MAX_THUMBNAIL_PIXELS
                         effective_scale = scale
                         total_pixels = float(page_w * page_h) * (scale * scale)
                         if total_pixels > max_pixels:
@@ -510,7 +522,9 @@ class BridgeAPI:
                     except Exception as e:
                         # A single broken page must not take down the whole
                         # preview: keep its slot so page indices stay aligned.
-                        page_error = str(e)
+                        # The user-facing error stays generic; the raw exception
+                        # is only logged, never surfaced in the response.
+                        page_error = "Bu sayfa önizlenemedi."
                         logger.warning(f"Error rendering page {i} of {file_path}: {e}")
                         image = None
                     finally:
@@ -644,14 +658,19 @@ class BridgeAPI:
 
             new_size = os.path.getsize(clean_output)
             raw_savings = (1 - (new_size / original_size)) * 100 if original_size > 0 else 0
-            savings_pct = round(max(0.0, raw_savings), 1)
-            
+            # Report the TRUE figure: a "successful" run may still produce a
+            # larger file (e.g. an already-optimized or image-heavy PDF). The
+            # frontend warns the user when this value is negative instead of
+            # pretending the compression saved space.
+            savings_pct = round(raw_savings, 1)
+
             return {
                 "success": True,
                 "output_path": clean_output,
                 "original_size": original_size,
                 "new_size": new_size,
-                "savings_pct": savings_pct
+                "savings_pct": savings_pct,
+                "grew": savings_pct < 0
             }
         except Exception as e:
             return {"success": False, "error": _friendly_pdf_error(e, str(e))}
@@ -659,6 +678,7 @@ class BridgeAPI:
     @_serialized
     def add_text_watermark(self, file_path: str, output_path: str, text: str, font_size: int = 48, opacity: float = 0.3, angle: int = 45, color: str = "#888888", mode: str = "center") -> Dict[str, Any]:
         """Add text watermark to PDF."""
+        wm_warnings = []
         try:
             clean_file = normalize_path(file_path)
             clean_output = normalize_path(output_path)
@@ -680,9 +700,12 @@ class BridgeAPI:
                 'color': color_val,
                 'mode': mode_val
             }
-            res = add_watermark(clean_file, clean_output, config)
+            res = add_watermark(clean_file, clean_output, config, warnings=wm_warnings)
             if res:
-                return {"success": True, "output_path": clean_output}
+                response = {"success": True, "output_path": clean_output}
+                if wm_warnings:
+                    response["warnings"] = wm_warnings
+                return response
             return {"success": False, "error": "Filigran eklenemedi."}
         except Exception as e:
             return {"success": False, "error": _friendly_pdf_error(e, str(e))}
@@ -690,6 +713,7 @@ class BridgeAPI:
     @_serialized
     def add_image_watermark(self, file_path: str, output_path: str, image_path: str, opacity: float = 0.3, angle: int = 0) -> Dict[str, Any]:
         """Add image watermark to PDF."""
+        wm_warnings = []
         try:
             clean_file = normalize_path(file_path)
             clean_output = normalize_path(output_path)
@@ -708,9 +732,12 @@ class BridgeAPI:
                 'opacity': opacity_val,
                 'rotation': angle_val
             }
-            res = add_watermark(clean_file, clean_output, config)
+            res = add_watermark(clean_file, clean_output, config, warnings=wm_warnings)
             if res:
-                return {"success": True, "output_path": clean_output}
+                response = {"success": True, "output_path": clean_output}
+                if wm_warnings:
+                    response["warnings"] = wm_warnings
+                return response
             return {"success": False, "error": "Görsel filigranı eklenemedi."}
         except Exception as e:
             return {"success": False, "error": _friendly_pdf_error(e, str(e))}
