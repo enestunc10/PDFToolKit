@@ -258,11 +258,16 @@ class PDFDocumentEngine:
             for out_idx, page_num in enumerate(filtered_sequence):
                 page = writer.add_page(copy.copy(reader.pages[page_num]))
 
-                # Normalize a malformed SOURCE /Rotate (e.g. 45) to the nearest
-                # valid 0/90/180/270 value even on pages that are NOT selected
-                # for rotation, so no invalid value leaks into the output.
-                current_rotation = int(page.rotation or 0) % 360
-                if current_rotation % 90 != 0:
+                # Normalize a malformed SOURCE /Rotate (e.g. 45, 360, or -90) to
+                # the nearest valid 0/90/180/270 value even on pages that are NOT
+                # selected for rotation, so no invalid value leaks into the output.
+                # The raw stored value must be normalized whenever it is not a
+                # canonical 0/90/180/270: page.rotate() adds the delta to the RAW
+                # stored /Rotate, so an out-of-range source (>= 360 or negative)
+                # would otherwise survive into the output as e.g. 450 or 630.
+                raw_rotation = int(page.rotation or 0)
+                current_rotation = raw_rotation % 360
+                if current_rotation % 90 != 0 or current_rotation != raw_rotation:
                     snapped = ((current_rotation + 45) // 90) * 90 % 360
                     page[NameObject('/Rotate')] = NumberObject(snapped)
                     current_rotation = snapped
@@ -295,7 +300,10 @@ class PDFDocumentEngine:
                 # Apply watermark if requested
                 if watermark_config:
                     from src.core.pdf_watermark import create_watermark_pdf
-                    from pypdf.generic import DictionaryObject, NameObject
+                    # NameObject is imported at module scope; importing it here
+                    # too would shadow the module-level name for the whole
+                    # transform() body and break the /Rotate normalization above.
+                    from pypdf.generic import DictionaryObject
 
                     _sanitize_page_resources(page, reader_pdf=reader)
 
