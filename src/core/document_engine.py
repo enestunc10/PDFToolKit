@@ -67,6 +67,94 @@ def _rotation_about_center(angle_deg, cx, cy):
     ))
 
 
+def _page_geometry(page, reader=None, input_path=None, page_index=None):
+    """
+    Return ``(pw, ph, ll_x, ll_y)`` for a page (width, height, lower-left x/y),
+    or ``None`` when the page size cannot be determined.
+
+    Resolution order (each returns as soon as a valid size is found):
+      1. pypdf ``page.mediabox``
+      2. pypdf ``page.cropbox``
+      3. raw /MediaBox (then /CropBox) array with the indirect's ``.pdf`` reader
+         re-wired — this fixes the well-known pypdf "None.pdf" quirk where an
+         indirect object exists in the file but carries ``pdf=None``, which is
+         the source of ``'NoneType' object has no attribute 'get_object'``
+      4. the renderer (pypdfium2) as a last resort
+    """
+    for box_name in ("mediabox", "cropbox"):
+        try:
+            mb = getattr(page, box_name)
+            ll = mb.lower_left
+            ur = mb.upper_right
+            ll_x = float(ll[0])
+            ll_y = float(ll[1])
+            pw = abs(float(ur[0]) - ll_x)
+            ph = abs(float(ur[1]) - ll_y)
+            if pw > 0 and ph > 0:
+                return pw, ph, ll_x, ll_y
+        except Exception:
+            continue
+
+    # Raw /MediaBox (then /CropBox) with the indirect's reader re-wired.
+    for key in ("/MediaBox", "/CropBox"):
+        g = _raw_page_box(page, key, reader)
+        if g is not None:
+            return g
+
+    # Renderer fallback: the page's real (unrotated) box from pdfium.
+    if input_path and page_index is not None:
+        try:
+            import pypdfium2 as pdfium
+            doc = pdfium.PdfDocument(input_path)
+            try:
+                if page_index >= len(doc):
+                    return None
+                pg = doc[page_index]
+                try:
+                    bbox = pg.get_bbox()
+                    ll_x = float(bbox[0])
+                    ll_y = float(bbox[1])
+                    pw = float(bbox[2]) - ll_x
+                    ph = float(bbox[3]) - ll_y
+                    if pw > 0 and ph > 0:
+                        return pw, ph, ll_x, ll_y
+                    return None
+                finally:
+                    pg.close()
+            finally:
+                doc.close()
+        except Exception as e:
+            logger.warning(f"Could not determine page geometry via renderer: {e}")
+
+    return None
+
+
+def _raw_page_box(page, key, reader=None):
+    """
+    Resolve a page's /MediaBox or /CropBox as a raw 4-element array, re-wiring
+    the indirect object's ``.pdf`` reader handle when it was left unlinked (the
+    pypdf "None.pdf" quirk). Returns ``(pw, ph, ll_x, ll_y)`` or ``None``.
+    """
+    try:
+        from pypdf.generic import ArrayObject, IndirectObject
+        raw = page.get(key)
+        if raw is None:
+            return None
+        if isinstance(raw, IndirectObject) and getattr(raw, 'pdf', None) is None and reader is not None:
+            raw.pdf = reader
+        obj = raw.get_object()
+        if isinstance(obj, ArrayObject) and len(obj) == 4:
+            coords = [float(v) for v in obj]
+            ll_x, ll_y = coords[0], coords[1]
+            pw = abs(coords[2] - ll_x)
+            ph = abs(coords[3] - ll_y)
+            if pw > 0 and ph > 0:
+                return pw, ph, ll_x, ll_y
+    except Exception:
+        pass
+    return None
+
+
 def _sanitize_page_resources(page, reader_pdf=None):
     """
     Sanitize and repair malformed PDF page resources, annotations, and indirect object references.
@@ -347,13 +435,25 @@ class PDFDocumentEngine:
 
                     _sanitize_page_resources(page, reader_pdf=reader)
 
-                    media_box = page.mediabox
-                    ll_x = float(media_box.lower_left[0])
-                    ll_y = float(media_box.lower_left[1])
-                    ur_x = float(media_box.upper_right[0])
-                    ur_y = float(media_box.upper_right[1])
-                    pw = abs(ur_x - ll_x)
-                    ph = abs(ur_y - ll_y)
+                    # Read dimensions robustly: a broken/dangling /MediaBox
+                    # would otherwise raise a raw pypdf AttributeError here and
+                    # abort the entire watermark. If pypdf cannot read the box,
+                    # fall back to the page's real size from the renderer
+                    # (pdfium) so the watermark is centered on the actual page
+                    # rather than being skipped or guessed at a wrong size.
+                    geom = _page_geometry(
+                        page,
+                        reader=reader,
+                        input_path=clean_input,
+                        page_index=page_num,
+                    )
+                    if geom is None:
+                        logger.warning(
+                            f"Filigran bu sayfa için atlandı: sayfa boyutları "
+                            f"belirlenemedi (sayfa {out_idx + 1})."
+                        )
+                        continue
+                    pw, ph, ll_x, ll_y = geom
 
                     wm_bytes = watermark_cache.get((round(pw, 2), round(ph, 2)))
                     if wm_bytes is None:

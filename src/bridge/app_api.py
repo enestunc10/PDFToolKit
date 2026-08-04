@@ -83,28 +83,46 @@ def _friendly_pdf_error(exc, fallback):
     if "password" in low or "encrypted" in low or "decrypt" in low or "pdf_crypt" in low:
         return ENCRYPTED_PDF_MESSAGE
 
-    # Corrupt/unreadable PDF signatures should always map to a fixed, friendly
-    # message instead of leaking English internals.
-    _RAW_ERROR_TOKENS = (
+    # 1) Already-localized Turkish/app messages are NEVER relabeled: they are
+    #    either returned unchanged (preserving e.g. the specific page-range a
+    #    user typed) or, for known "<wrapper>: <raw>" pairs, the raw tail is
+    #    replaced with a short human-friendly diagnostic.
+    localized = _map_localized_message(fallback)
+    if localized is not None:
+        return localized
+
+    # 2) Technical (English) messages, from here on.
+    #    File-level corruption => the file itself cannot be read/open.
+    _FILE_TOKENS = (
         "eof marker",
         "stream has ended",
         "failed to read file header",
         "invalid pdf",
         "startxref",
         "malformed pdf",
-        "get_object",
-        "nonetype",
-        "has no attribute",
     )
-    if any(tok in low for tok in _RAW_ERROR_TOKENS):
+    if any(tok in low for tok in _FILE_TOKENS):
         return "PDF dosyası okunamadı: dosya bozuk, eksik veya desteklenmeyen bir PDF olabilir."
 
-    # App-generated wrappers of the form "<Turkish wrapper>: <raw str(exc)>".
-    # Keep the Turkish wrapper and replace the raw exception tail with a short,
-    # human-friendly diagnostic (or drop it when it cannot be classified), so a
-    # real cause (permission denied, disk full, missing file) is no longer
-    # hidden by the old "strip everything after ':' " behaviour, while raw
-    # English/path internals still never leak to the user.
+    #    In-processing internal errors (pypdf merge/attribute resolution, e.g.
+    #    a watermark on a page with dangling resources). These are NOT the same
+    #    as "the file is unreadable": the file may open fine elsewhere, so we
+    #    must not mislabel them like that.
+    _PROCESS_TOKENS = ("nonetype", "has no attribute", "get_object")
+    if any(tok in low for tok in _PROCESS_TOKENS):
+        return ("PDF işlenirken bir iç hata oluştu. Dosya sağlam görünüyor, "
+                "ancak iç yapısı (kaynaklar/nesneler) bozuk olabilir. "
+                "Lütfen dosyayı başka bir araçla kaydedip tekrar deneyin.")
+
+    return fallback
+
+
+def _map_localized_message(fallback):
+    """
+    If ``fallback`` is an already-localized Turkish/app message, return the
+    user-facing form; otherwise return None so the caller handles it.
+    """
+    stripped = fallback.strip()
     _WRAPPER_PREFIXES = (
         # Turkish (with diacritics)
         "sıkıştırma hatası",
@@ -128,7 +146,13 @@ def _friendly_pdf_error(exc, fallback):
         "donusturme hatasi",
         "meta veri hatasi",
     )
-    stripped = fallback.strip()
+
+    # A Turkish diacritic present => clearly an app-localized message.
+    has_turkish = any(ch in stripped for ch in "şğüöçıİŞĞÜÖÇ")
+
+    if not has_turkish and not stripped.lower().startswith(_WRAPPER_PREFIXES):
+        return None
+
     if ": " in stripped:
         wrapper, tail = stripped.split(": ", 1)
         if wrapper.lower().startswith(_WRAPPER_PREFIXES):
@@ -136,12 +160,7 @@ def _friendly_pdf_error(exc, fallback):
             if diag:
                 return f"{wrapper}: {diag}"
             return wrapper + "."
-
-    # Any other message is returned unchanged. In particular, legitimate
-    # Turkish messages that contain a meaningful colon suffix (e.g. the page
-    # range error "Sayfa aralığı belge sayfa sayısını aşıyor (5): '1-9'") keep
-    # their full, useful detail instead of being truncated.
-    return fallback
+    return stripped
 
 
 def _classify_diagnostic(tail):
@@ -344,19 +363,24 @@ class BridgeAPI:
 
     def save_text_file(self, file_path: str, content: str) -> Dict[str, Any]:
         """Saves text content to specified file path."""
-        try:
-            clean_path = normalize_path(file_path)
-            if not os.path.isabs(clean_path):
-                return {"success": False, "error": "Kayıt yolu mutlak (tam) bir yol olmalıdır."}
-            parent_dir = os.path.dirname(clean_path)
-            if parent_dir:
-                os.makedirs(parent_dir, exist_ok=True)
-            with open(clean_path, "w", encoding="utf-8") as f:
-                f.write(content)
-            return {"success": True, "file_path": clean_path}
-        except Exception as e:
-            logger.error(f"Error saving text file: {e}")
-            return {"success": False, "error": _friendly_pdf_error(e, str(e))}
+        # Serialize with the shared operation lock so two concurrent saves to the
+        # same path cannot race on the same file (each bridge call runs on its own
+        # worker thread). The write itself is small, so this lock is held only
+        # momentarily.
+        with _OPERATION_LOCK:
+            try:
+                clean_path = normalize_path(file_path)
+                if not os.path.isabs(clean_path):
+                    return {"success": False, "error": "Kayıt yolu mutlak (tam) bir yol olmalıdır."}
+                parent_dir = os.path.dirname(clean_path)
+                if parent_dir:
+                    os.makedirs(parent_dir, exist_ok=True)
+                with open(clean_path, "w", encoding="utf-8") as f:
+                    f.write(content)
+                return {"success": True, "file_path": clean_path}
+            except Exception as e:
+                logger.error(f"Error saving text file: {e}")
+                return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
     # ── PDF Information & Page Thumbnail Renderer ──
     @_serialized

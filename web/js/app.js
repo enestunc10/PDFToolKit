@@ -171,7 +171,7 @@ const App = {
   },
 
   formatBytes(bytes) {
-    if (!bytes || bytes === 0) return '0 B';
+    if (typeof bytes !== 'number' || !isFinite(bytes) || bytes <= 0) return '0 B';
     const k = 1024;
     const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
     const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
@@ -1052,7 +1052,8 @@ const App = {
       const res = await API.compressPdf(this.state.compressFile, savePath, quality);
 
       if (res && res.success) {
-        this.toast(`${I18N.t('compress_success', 'PDF Compressed!')} Savings: %${res.savings_pct}`, "success");
+        const savings = (typeof res.savings_pct === 'number' && isFinite(res.savings_pct)) ? res.savings_pct : 0;
+        this.toast(`${I18N.t('compress_success', 'PDF Compressed!')} Savings: %${savings}`, "success");
       } else {
         this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
       }

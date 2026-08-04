@@ -34,7 +34,9 @@ def parse_page_range(pages_str, total_pages):
         total_pages (int): Total number of pages in the PDF.
 
     Returns:
-        list: Sorted list of 0-indexed page numbers.
+        list: 0-indexed page numbers, preserving the user-requested order.
+              (The underlying parse_page_ranges keeps the input order rather
+              than re-sorting, so "3,1" yields [2, 0].)
     """
     return parse_page_ranges(pages_str, total_pages, max_selected=MAX_PDF_PAGES)
 
