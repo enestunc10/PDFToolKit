@@ -73,7 +73,14 @@ def _extract_best_tables(page):
     if best_tables:
         return best_tables
 
-    return [table for table in page.extract_tables() if table]
+    # Guarded fallback: if the bare extract_tables() call itself fails on a
+    # malformed page (all three strategies above already failed, so the page
+    # is likely corrupted), return an empty list rather than let the exception
+    # abort the entire extraction and discard every earlier partial result.
+    try:
+        return [table for table in page.extract_tables() if table]
+    except Exception:
+        return []
 
 
 def _remove_empty_rows(table):

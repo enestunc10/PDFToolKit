@@ -4,7 +4,10 @@
 
 const App = {
   currentView: 'merge',
-  lastDropTime: 0,
+  // Per-dropzone last-drop timestamp map (keyed by dz.id) so protecting a drop
+  // from immediately re-triggering the native picker does not swallow a click
+  // on a DIFFERENT dropzone.
+  lastDropTimeByZone: {},
   state: {
     mergeFiles: [],
     splitFile: null,
@@ -203,7 +206,7 @@ const App = {
         e.preventDefault();
         e.stopPropagation();
         dz.classList.remove('dragover');
-        this.lastDropTime = Date.now();
+        this.lastDropTimeByZone[dz.id] = Date.now();
 
         if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
           // Determine if this dropzone accepts multiple files
@@ -246,7 +249,7 @@ const App = {
       });
 
       dz.addEventListener('click', (e) => {
-        if (Date.now() - (this.lastDropTime || 0) < 500) {
+        if (Date.now() - (this.lastDropTimeByZone[dz.id] || 0) < 500) {
           e.preventDefault();
           e.stopPropagation();
           return;
@@ -456,7 +459,11 @@ const App = {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
     this.state.splitFile = path;
     await this.renderSelectedFileBox('split', path, 'selectSplitFile', () => this.state.splitFile === path);
-    document.getElementById('card-split-opts').style.display = 'block';
+    // Stale-load guard: a "Temizle" during the async render has cleared the
+    // selection; don't re-open the options card for a now-cleared file.
+    if (this.state.splitFile === path) {
+      document.getElementById('card-split-opts').style.display = 'block';
+    }
   },
 
   toggleSplitMode() {
@@ -896,7 +903,11 @@ const App = {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
     this.state.tableFile = path;
     await this.renderSelectedFileBox('table', path, 'selectTableFile', () => this.state.tableFile === path);
-    document.getElementById('card-table-opts').style.display = 'block';
+    // Stale-load guard: a "Temizle" during the async render has cleared the
+    // selection; don't re-open the options card for a now-cleared file.
+    if (this.state.tableFile === path) {
+      document.getElementById('card-table-opts').style.display = 'block';
+    }
   },
 
   async processExtractTables() {
@@ -936,8 +947,16 @@ const App = {
   async setSummaryFile(path) {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
     this.state.summaryFile = path;
+    // Reset any previously generated summary so it cannot leak onto a newly
+    // selected file: neither be shown, nor be saved under the new file's name.
+    document.getElementById('summary-text').value = '';
+    document.getElementById('summary-output-container').style.display = 'none';
     await this.renderSelectedFileBox('summary', path, 'selectSummaryFile', () => this.state.summaryFile === path);
-    document.getElementById('card-summary-opts').style.display = 'block';
+    // Stale-load guard: a "Temizle" during the async render has cleared the
+    // selection; don't re-open the options card for a now-cleared file.
+    if (this.state.summaryFile === path) {
+      document.getElementById('card-summary-opts').style.display = 'block';
+    }
   },
 
   async processSummary() {
@@ -959,6 +978,10 @@ const App = {
         document.getElementById('summary-output-container').style.display = 'block';
         this.toast(I18N.t("success", "Summary generated!"), "success");
       } else {
+        // Clear any stale summary so a failed regeneration never leaves the
+        // previous file's text on screen labelled as the current result.
+        document.getElementById('summary-text').value = '';
+        document.getElementById('summary-output-container').style.display = 'none';
         this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
       }
     } finally {
@@ -1006,7 +1029,11 @@ const App = {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
     this.state.compressFile = path;
     await this.renderSelectedFileBox('compress', path, 'selectCompressFile', () => this.state.compressFile === path);
-    document.getElementById('card-compress-opts').style.display = 'block';
+    // Stale-load guard: a "Temizle" during the async render has cleared the
+    // selection; don't re-open the options card for a now-cleared file.
+    if (this.state.compressFile === path) {
+      document.getElementById('card-compress-opts').style.display = 'block';
+    }
   },
 
   async processCompress() {
@@ -1047,7 +1074,11 @@ const App = {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
     this.state.watermarkFile = path;
     await this.renderSelectedFileBox('watermark', path, 'selectWatermarkFile', () => this.state.watermarkFile === path);
-    document.getElementById('card-watermark-opts').style.display = 'block';
+    // Stale-load guard: a "Temizle" during the async render has cleared the
+    // selection; don't re-open the options card for a now-cleared file.
+    if (this.state.watermarkFile === path) {
+      document.getElementById('card-watermark-opts').style.display = 'block';
+    }
   },
 
   toggleWatermarkType() {
@@ -1195,6 +1226,9 @@ const App = {
       document.getElementById('meta-keywords').value = '';
       document.getElementById('meta-creator').value = '';
       document.getElementById('card-metadata-opts').style.display = 'none';
+      // Also hide the file box: it still claims the failed file is selected,
+      // leaving a false "selected file" UI and dead Save/Clear buttons.
+      this.renderSelectedFileBox('metadata', null, 'selectMetadataFile');
       this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
     }
   },

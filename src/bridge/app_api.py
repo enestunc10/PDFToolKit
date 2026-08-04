@@ -34,7 +34,7 @@ from src.core.pdf_merge import merge_pdfs
 from src.core.pdf_split import split_pdf
 from src.core.pdf_page_editor import apply_all_edits, extract_pages, delete_pages
 from src.core.table_extractor import extract_tables
-from src.core.summarize import summarize_pdf
+from src.core.summarize import ensure_nltk_data, summarize_pdf
 from src.core.img_to_pdf import convert_images_to_pdf
 from src.core.pdf_compressor import compress_pdf
 from src.core.pdf_watermark import add_watermark
@@ -674,16 +674,29 @@ class BridgeAPI:
         except Exception as e:
             return {"success": False, "error": _friendly_pdf_error(e, str(e))}
 
-    @_serialized
     def summarize_pdf(self, file_path: str, sentence_count: int = 5, language: str = "turkish") -> Dict[str, Any]:
-        """Generate AI text summary of PDF."""
+        """Generate AI text summary of PDF.
+
+        Deliberately NOT @_serialized: the initial NLTK bootstrap
+        (ensure_nltk_data) can block up to 60s waiting for the startup
+        background install to finish. Holding the shared operation lock during
+        that wait would freeze every other PDF operation (merge/split/compress/
+        thumbnails, ...) behind the summary. The lock is therefore taken only
+        around the short, file-safe summarization itself, AFTER NLTK data has
+        been (boundedly) guaranteed.
+        """
         try:
             clean_file = normalize_path(file_path)
 
             if not os.path.isfile(clean_file):
                 return {"success": False, "error": f"Dosya bulunamadı: {os.path.basename(clean_file)}"}
 
-            summary_text = summarize_pdf(clean_file, sentence_count=sentence_count, language=language)
+            # Ensure NLTK data BEFORE taking the operation lock: this may wait
+            # for the in-progress background install and must not serialize.
+            ensure_nltk_data()
+
+            with _OPERATION_LOCK:
+                summary_text = summarize_pdf(clean_file, sentence_count=sentence_count, language=language)
             return {"success": True, "summary": summary_text}
         except Exception as e:
             return {"success": False, "error": _friendly_pdf_error(e, str(e))}
