@@ -22,8 +22,11 @@ FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\
 # Leading characters stripped before formula detection: Unicode whitespace plus
 # non-printing format characters (BOM, zero-width space/joiners, soft hyphen,
 # LRM/RLM) that spreadsheet engines ignore but that would otherwise hide an
-# injection prefix from a plain lstrip().
-_LEADING_IGNORE_CHARS = re.compile(r"^[\s\ufeff\u200b\u200c\u200d\u00ad\u200e\u200f]+")
+# injection prefix from a plain lstrip(). Bidirectional control characters
+# (U+202A-U+202E: LRE/RLE/PDF/LRO/RLO; U+2066-U+2069: LRI/RLI/FSI/PDI) are
+# format characters too: a leading RLO would otherwise hide the "=" so
+# sanitize_spreadsheet_cell misses the formula (see the U+202E bypass).
+_LEADING_IGNORE_CHARS = re.compile(r"^[\s\ufeff\u200b\u200c\u200d\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069]+")
 
 # Thousands-grouping separator: a "." or "," preceded by a digit and followed by
 # exactly three digits, e.g. the comma in "1,234.56" or the dot in "1.234,56".

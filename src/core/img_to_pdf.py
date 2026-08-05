@@ -1,4 +1,4 @@
-from PIL import Image
+from PIL import Image, ImageOps
 import os
 import uuid
 import logging
@@ -86,15 +86,25 @@ def convert_images_to_pdf(file_list, page_size, output_path):
         total_pixels = 0
         for file in file_list:
             validate_image_input(file)
-            with Image.open(file) as img:
-                w, h = img.size
-                if w <= 0 or h <= 0:
-                    raise ValueError(f"{os.path.basename(file)}: Geçersiz resim boyutu ({w}x{h}).")
-                if w * h > MAX_IMAGE_PIXELS:
+            with Image.open(file) as _opened:
+                # Reject from the header BEFORE honoring EXIF orientation:
+                # exif_transpose on an oriented image forces a full pixel
+                # decode, so a huge image must be refused without allocating
+                # its bitmap first.
+                _w, _h = _opened.size
+                if _w <= 0 or _h <= 0:
+                    raise ValueError(f"{os.path.basename(file)}: Geçersiz resim boyutu ({_w}x{_h}).")
+                if _w * _h > MAX_IMAGE_PIXELS:
                     raise ValueError(
                         f"{os.path.basename(file)}: Görsel çok büyük "
-                        f"({w}x{h} = {w*h:,} px). Maksimum {MAX_IMAGE_PIXELS:,} piksel."
+                        f"({_w}x{_h} = {_w*_h:,} px). Maksimum {MAX_IMAGE_PIXELS:,} piksel."
                     )
+
+                # Honor EXIF orientation so phone photos (orientation 6/8) are
+                # embedded the way they display, not sideways. Returns the same
+                # image (no copy) when no orientation tag exists.
+                img = ImageOps.exif_transpose(_opened)
+                w, h = img.size
                 
                 # Copy or convert image before leaving the block
                 has_alpha = img.mode in ('RGBA', 'LA') or (img.mode == 'P' and 'transparency' in img.info)

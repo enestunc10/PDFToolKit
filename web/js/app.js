@@ -127,17 +127,20 @@ const App = {
   },
 
   // ── Selected File Card Renderer ──
+  // Returns true when the file was accepted and its box rendered, false when
+  // the file could not be read (getPdfInfo failed) — callers clear their state
+  // and must not open the options card in that case.
   async renderSelectedFileBox(toolName, filePath, changeCallbackName, isCurrent = () => true) {
     const container = document.getElementById(`selected-file-${toolName}`);
     const dz = document.getElementById(`dz-${toolName}`);
-    if (!container) return;
+    if (!container) return false;
 
     if (!filePath) {
       if (isCurrent()) {
         container.style.display = 'none';
         if (dz) dz.style.display = 'flex';
       }
-      return;
+      return true;
     }
 
     // Hide dropzone and show selected file box
@@ -147,7 +150,18 @@ const App = {
     const info = await API.getPdfInfo(filePath);
     // The async info fetch may have resolved AFTER a newer selection already
     // superseded this one; never write a stale file's data into the box.
-    if (!isCurrent()) return;
+    if (!isCurrent()) return false;
+
+    // A corrupt/encrypted/unreadable file must NOT be left showing as
+    // "selected": previously the error was swallowed and the box kept the
+    // failed path while the options card opened underneath it.
+    if (!info || info.success === false) {
+      const errMsg = (info && info.error) ? info.error : I18N.t('pdf_unreadable', 'PDF dosyası okunamadı.');
+      this.toast(errMsg, "error");
+      container.style.display = 'none';
+      if (dz) dz.style.display = 'flex';
+      return false;
+    }
 
     const fileName = filePath.split(/[\\/]/).pop();
     const safeFileName = this.escapeHTML(fileName);
@@ -169,6 +183,7 @@ const App = {
     `;
 
     container.style.display = 'flex';
+    return true;
   },
 
   formatBytes(bytes) {
@@ -460,7 +475,11 @@ const App = {
   async setSplitFile(path) {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
     this.state.splitFile = path;
-    await this.renderSelectedFileBox('split', path, 'selectSplitFile', () => this.state.splitFile === path);
+    const ok = await this.renderSelectedFileBox('split', path, 'selectSplitFile', () => this.state.splitFile === path);
+    if (!ok) {
+      this.state.splitFile = null;
+      return;
+    }
     // Stale-load guard: a "Temizle" during the async render has cleared the
     // selection; don't re-open the options card for a now-cleared file.
     if (this.state.splitFile === path) {
@@ -549,7 +568,7 @@ const App = {
 
     // isCurrent guard: a stale load's render must neither overwrite nor hide
     // the box of a newer selection (see the stale-cleanup race).
-    await this.renderSelectedFileBox('page_editor', path, 'selectPageEditorFile', () => this.state.editorFile === path);
+    const ok = await this.renderSelectedFileBox('page_editor', path, 'selectPageEditorFile', () => this.state.editorFile === path);
 
     // Stale-load guard: this load's result must only apply if it still matches
     // the file the user currently selected for THIS view. A newer selection or
@@ -561,6 +580,15 @@ const App = {
       if (this.state.editorFile === null) {
         this.renderSelectedFileBox('page_editor', null, 'selectPageEditorFile');
       }
+      return;
+    }
+
+    // The file could not be read at all (getPdfInfo failed): renderSelectedFileBox
+    // already reverted the box and toasted the error. Clear the selection so a
+    // later "Save" cannot target a path that was never valid.
+    if (!ok) {
+      this.state._loadingInFlight--;
+      this.state.editorFile = null;
       return;
     }
 
@@ -590,8 +618,14 @@ const App = {
       this.renderEditorThumbnails();
     } else {
       // Clear stale state so a subsequent "Save" cannot write old page orders
-      // against the new (failed) file path.
+      // against the new (failed) file path. Mirror the "Temizle" (clear)
+      // behaviour so the selected-file box, editor card, and editorFile stay
+      // consistent: previously the box kept showing the failed path while the
+      // card was hidden.
       this.state.editorPages = [];
+      this.releaseDroppedFiles(this.state.editorFile);
+      this.state.editorFile = null;
+      this.renderSelectedFileBox('page_editor', null, 'selectPageEditorFile');
       document.getElementById('card-page_editor').style.display = 'none';
       this.toast(`${I18N.t('error', 'Error')}: ${res ? res.error : 'Bilinmeyen hata'}`, "error");
     }
@@ -910,7 +944,11 @@ const App = {
   async setTableFile(path) {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
     this.state.tableFile = path;
-    await this.renderSelectedFileBox('table', path, 'selectTableFile', () => this.state.tableFile === path);
+    const ok = await this.renderSelectedFileBox('table', path, 'selectTableFile', () => this.state.tableFile === path);
+    if (!ok) {
+      this.state.tableFile = null;
+      return;
+    }
     // Stale-load guard: a "Temizle" during the async render has cleared the
     // selection; don't re-open the options card for a now-cleared file.
     if (this.state.tableFile === path) {
@@ -955,7 +993,11 @@ const App = {
   async setCompressFile(path) {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
     this.state.compressFile = path;
-    await this.renderSelectedFileBox('compress', path, 'selectCompressFile', () => this.state.compressFile === path);
+    const ok = await this.renderSelectedFileBox('compress', path, 'selectCompressFile', () => this.state.compressFile === path);
+    if (!ok) {
+      this.state.compressFile = null;
+      return;
+    }
     // Stale-load guard: a "Temizle" during the async render has cleared the
     // selection; don't re-open the options card for a now-cleared file.
     if (this.state.compressFile === path) {
@@ -1006,7 +1048,11 @@ const App = {
   async setWatermarkFile(path) {
     if (!path || !path.toLowerCase().endsWith('.pdf')) return;
     this.state.watermarkFile = path;
-    await this.renderSelectedFileBox('watermark', path, 'selectWatermarkFile', () => this.state.watermarkFile === path);
+    const ok = await this.renderSelectedFileBox('watermark', path, 'selectWatermarkFile', () => this.state.watermarkFile === path);
+    if (!ok) {
+      this.state.watermarkFile = null;
+      return;
+    }
     // Stale-load guard: a "Temizle" during the async render has cleared the
     // selection; don't re-open the options card for a now-cleared file.
     if (this.state.watermarkFile === path) {
@@ -1110,7 +1156,7 @@ const App = {
 
     // isCurrent guard: a stale load's render must neither overwrite nor hide
     // the box of a newer selection (see the stale-cleanup race).
-    await this.renderSelectedFileBox('metadata', path, 'selectMetadataFile', () => this.state.metadataFile === path);
+    const ok = await this.renderSelectedFileBox('metadata', path, 'selectMetadataFile', () => this.state.metadataFile === path);
 
     // Stale-load guard scoped to the metadata view (independent from the page
     // editor's loads): a newer selection or a "Temizle" supersedes us.
@@ -1119,6 +1165,15 @@ const App = {
       if (this.state.metadataFile === null) {
         this.renderSelectedFileBox('metadata', null, 'selectMetadataFile');
       }
+      return;
+    }
+
+    // The file could not be read at all (getPdfInfo failed): renderSelectedFileBox
+    // already reverted the box and toasted the error. Clear the selection so a
+    // later "Save" cannot target a path that was never valid.
+    if (!ok) {
+      this.state._loadingInFlight--;
+      this.state.metadataFile = null;
       return;
     }
 

@@ -4,6 +4,7 @@ Connects PyWebView JS Frontend to Python src/core backend services.
 """
 
 import os
+import re
 import base64
 import binascii
 import logging
@@ -90,28 +91,33 @@ def _friendly_pdf_error(exc, fallback):
     Already-localized (Turkish) messages pass through unchanged.
     """
     low = str(exc).lower()
-    if "password" in low or "encrypted" in low or "decrypt" in low or "pdf_crypt" in low:
+
+    # Raw exception messages embed the absolute file path (always quoted); a
+    # path or filename that happens to contain a password-looking token (e.g. a
+    # missing/corrupt "my_password_doc.pdf") must never be diagnosed as an
+    # encrypted PDF. Drop the quoted segments and the errno prefix before
+    # token-matching so only the actual library diagnostic is scanned.
+    diagnostic = re.sub(r"'[^']*'", "", low)
+
+    # 0) Password-protected PDFs. The core modules raise the localized
+    #    ENCRYPTED_PDF_MESSAGE either directly or wrapped inside a Turkish
+    #    "<op> hatası: <message>" string, so match BOTH the English tokens used
+    #    by pypdf/pdfium ("password", "decrypt", ...) and the Turkish wording of
+    #    our own message ("şifreli", "parola korumalı", plus ASCII-ified
+    #    variants). Without the Turkish tokens, wrapped messages were collapsed
+    #    into a generic "<op> hatası." by _map_localized_message below.
+    _ENCRYPTED_TOKENS = (
+        "password", "encrypted", "decrypt", "pdf_crypt",
+        "şifreli", "parola korumalı", "sifreli", "parola korumali",
+    )
+    if any(tok in diagnostic for tok in _ENCRYPTED_TOKENS):
         return ENCRYPTED_PDF_MESSAGE
 
-    # 1) Already-localized Turkish/app messages are NEVER relabeled: they are
-    #    either returned unchanged (preserving e.g. the specific page-range a
-    #    user typed) or, for known "<wrapper>: <raw>" pairs, the raw tail is
-    #    replaced with a short human-friendly diagnostic.
-    localized = _map_localized_message(fallback)
-    if localized is not None:
-        return localized
-
-    # 2) Raw OS-level failures (OSError/PermissionError...). These reach here
-    #    directly from e.g. save_text_file / save_dropped_file without a Turkish
-    #    wrapper; previously the raw English traceback text (including the
-    #    absolute temp path) leaked to the user. The errno classifier turns the
-    #    common cases into a short, path-free Turkish message.
-    os_diag = _classify_diagnostic(str(exc))
-    if os_diag:
-        return f"İşlem tamamlanamadı: {os_diag}."
-
-    # 3) Technical (English) messages, from here on.
-    #    File-level corruption => the file itself cannot be read/open.
+    # 1) Technical (English) messages, from here on.
+    #    File-level corruption => the file itself cannot be read/open. These are
+    #    checked on the FULL string (including any "<op> hatası: ..." wrapper) so
+    #    a wrapped corrupt-file diagnostic is NOT collapsed into a generic
+    #    "<op> hatası." by _map_localized_message below.
     _FILE_TOKENS = (
         "eof marker",
         "stream has ended",
@@ -119,8 +125,12 @@ def _friendly_pdf_error(exc, fallback):
         "invalid pdf",
         "startxref",
         "malformed pdf",
+        # pdfium's own open-failure wording (get_pdf_info / thumbnails surface it
+        # without any wrapper).
+        "failed to load document",
+        "data format error",
     )
-    if any(tok in low for tok in _FILE_TOKENS):
+    if any(tok in diagnostic for tok in _FILE_TOKENS):
         return "PDF dosyası okunamadı: dosya bozuk, eksik veya desteklenmeyen bir PDF olabilir."
 
     #    In-processing internal errors (pypdf merge/attribute resolution, e.g.
@@ -128,10 +138,27 @@ def _friendly_pdf_error(exc, fallback):
     #    as "the file is unreadable": the file may open fine elsewhere, so we
     #    must not mislabel them like that.
     _PROCESS_TOKENS = ("nonetype", "has no attribute", "get_object")
-    if any(tok in low for tok in _PROCESS_TOKENS):
+    if any(tok in diagnostic for tok in _PROCESS_TOKENS):
         return ("PDF işlenirken bir iç hata oluştu. Dosya sağlam görünüyor, "
                 "ancak iç yapısı (kaynaklar/nesneler) bozuk olabilir. "
                 "Lütfen dosyayı başka bir araçla kaydedip tekrar deneyin.")
+
+    # 2) Already-localized Turkish/app messages are NEVER relabeled: they are
+    #    either returned unchanged (preserving e.g. the specific page-range a
+    #    user typed) or, for known "<wrapper>: <raw>" pairs, the raw tail is
+    #    replaced with a short human-friendly diagnostic.
+    localized = _map_localized_message(fallback)
+    if localized is not None:
+        return localized
+
+    # 3) Raw OS-level failures (OSError/PermissionError...). These reach here
+    #    directly from e.g. save_text_file / save_dropped_file without a Turkish
+    #    wrapper; previously the raw English traceback text (including the
+    #    absolute temp path) leaked to the user. The errno classifier turns the
+    #    common cases into a short, path-free Turkish message.
+    os_diag = _classify_diagnostic(str(exc))
+    if os_diag:
+        return f"İşlem tamamlanamadı: {os_diag}."
 
     return fallback
 
@@ -185,11 +212,11 @@ def _map_localized_message(fallback):
 def _classify_diagnostic(tail):
     """Map a raw exception tail to a concise Turkish diagnostic, or '' if none."""
     low_tail = tail.lower()
-    if any(tok in low_tail for tok in ("permission denied", "access denied", "[errno 13")):
+    if any(tok in low_tail for tok in ("permission denied", "access denied", "[errno 13]")):
         return "yazma izni yok (dosya kilidi veya klasör izni olabilir)"
-    if any(tok in low_tail for tok in ("[errno 28", "no space left", "disk full")):
+    if any(tok in low_tail for tok in ("[errno 28]", "no space left", "disk full")):
         return "diskte yeterli alan yok"
-    if any(tok in low_tail for tok in ("file not found", "no such file", "[errno 2")):
+    if any(tok in low_tail for tok in ("file not found", "no such file", "[errno 2]")):
         return "dosya bulunamadı"
     if any(tok in low_tail for tok in ("[errno", "oserror")):
         return "işletim sistemi hatası"

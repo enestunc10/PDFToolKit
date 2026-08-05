@@ -7,6 +7,7 @@ from pypdf import PdfReader, PdfWriter
 from PIL import Image as PILImage
 import os
 import io
+import re
 import uuid
 import logging
 from src.core.safety import (
@@ -284,7 +285,10 @@ def compress_pdf_rasterize(input_path, output_path, dpi=150, quality=60, graysca
         try:
             doc = pdfium.PdfDocument(input_path)
         except Exception as e:
-            low = str(e).lower()
+            # Strip quoted segments: the message may embed the file path, and a
+            # path/filename containing a password-looking token (e.g. a corrupt
+            # "my_password_doc.pdf") must not be diagnosed as encrypted.
+            low = re.sub(r"'[^']*'", "", str(e)).lower()
             if "password" in low or "encrypted" in low or "decrypt" in low or "pdf_crypt" in low:
                 raise ValueError("Şifreli (parola korumalı) PDF dosyaları desteklenmiyor. Lütfen şifresi olmayan bir PDF dosyası kullanın.")
             raise

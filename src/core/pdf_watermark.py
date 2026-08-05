@@ -116,23 +116,6 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
 
     buffer = io.BytesIO()
 
-    # Cap page dimensions to prevent resource exhaustion from crafted PDFs with
-    # enormous MediaBox values. The tile loop iterates proportionally to
-    # (width/step_x)*(height/step_y); without a cap, a 1M×1M pt page would
-    # produce ~52M draw calls. Use the same 80M pixel budget as the thumbnail
-    # and rasterize renderers (at 1 pt ≈ 1 unit, this gives ~8944×8944 pt max).
-    MAX_WATERMARK_AREA = 80_000_000  # points²
-    page_area = float(width) * float(height)
-    if page_area > MAX_WATERMARK_AREA:
-        scale = (MAX_WATERMARK_AREA / page_area) ** 0.5
-        width = width * scale
-        height = height * scale
-        logger.warning(
-            "Watermark page dimensions capped from %.0fx%.0f to %.0fx%.0f "
-            "(area exceeded %d pt² budget)",
-            width / scale, height / scale, width, height, MAX_WATERMARK_AREA,
-        )
-
     font_name = register_fonts()
     c = canvas.Canvas(
         buffer,
@@ -162,7 +145,26 @@ def create_watermark_pdf(width, height, text=None, image_path=None,
         if mode == "tile":
             step_x = max(160.0, text_width + 80.0)
             step_y = max(120.0, text_height + 80.0)
-            
+
+            # Resource guard for enormous MediaBox pages. The tile loop emits a
+            # draw call per (width/step_x)*(height/step_y) grid cell, so a
+            # crafted 1M×1M pt page would otherwise produce millions of calls.
+            # We keep the page at its real size (document_engine merges this PDF
+            # onto the original page, so shrinking it would mis-center the
+            # watermark on very large pages) and instead grow the tile spacing
+            # so the total tile count stays within budget.
+            MAX_TILES = 20_000
+            approx_tiles = (float(width) / step_x) * (float(height) / step_y)
+            if approx_tiles > MAX_TILES:
+                spacing_scale = math.sqrt(approx_tiles / MAX_TILES)
+                step_x *= spacing_scale
+                step_y *= spacing_scale
+                logger.warning(
+                    "Watermark tile spacing scaled x%.2f for large page "
+                    "%.0fx%.0f pt (estimated %d tiles)",
+                    spacing_scale, width, height, int(approx_tiles),
+                )
+
             y = -step_y
             while y < height + step_y * 2:
                 x = -step_x
