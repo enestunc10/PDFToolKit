@@ -1,0 +1,66 @@
+PDF ToolKit - Linux Kurulum Hata Raporu
+==========================================
+Tarih: 21.08.2026
+Ortam: Ubuntu 24.04 (x86_64), Python 3.12, PyWebView
+
+1. HATA: "You must have either QT or GTK with Python extensions installed"
+------------------------------------------------------------------------
+Sebep:
+  PyWebView, Linux'ta calismak icin GTK (gi) veya Qt (qtpy) Python
+  bindinglerinden birine ihtiyac duyar. Hiçbiri kurulu degildi.
+
+Yapilan degisiklik:
+  - PyQt6 ve qtpy pip ile kuruldu:
+      pip install PyQt6 qtpy
+  - requirements.txt dosyasina eklendi:
+      PyQt6>=6.11.0
+      qtpy>=2.4.3
+
+2. HATA: "The QtWebEngineCore module was not found. It must be installed separately as PyQt6-WebEngine."
+------------------------------------------------------------------------------------------------------
+Sebep:
+  PyWebView Qt backend'ini kullandiginda web goruntuleme icin WebEngine
+  gereklidir. PyQt6 kurulu olsa da PyQt6-WebEngine paketi eksikti.
+
+Yapilan degisiklik:
+  - PyQt6-WebEngine pip ile kuruldu:
+      pip install PyQt6-WebEngine
+  - requirements.txt dosyasina eklendi:
+      PyQt6-WebEngine>=6.11.0
+
+3. HATA: "xcb-cursor0 or libxcb-cursor0 is needed to load the Qt xcb platform plugin"
+-------------------------------------------------------------------------------------
+Sebep:
+  Qt 6.5.0 ve uzeri surumlerde xcb platform plugini icin sistem seviyesinde
+  libxcb-cursor0 kutuphanesi gereklidir. Bu paket sistemde kurulu degildi.
+
+Yapilan degisiklik:
+  - Sistem paketi olarak kuruldu (sudo gerekir):
+      sudo apt-get install -y libxcb-cursor0
+
+4. HATA: "GTK cannot be loaded - ModuleNotFoundError: No module named 'gi'"
+--------------------------------------------------------------------------
+Sebep:
+  PyWebView oncelikle GTK backend'ini dener. GTK Python bindingleri
+  (PyGObject/gi) kurulu olmadigi icin bu adim basarisiz olur. Qt backend'i
+  kurulu oldugundan bu hata goz ardi edilebilir (uygulama Qt ile calisir).
+
+  GTK tercih edilirse (alternatif cozum):
+      sudo apt-get install -y gir1.2-gtk-3.0 libgirepository1.0-dev libcairo2-dev pkg-config python3-dev
+      pip install pygobject
+
+requirements.txt Dosyasina Eklenen Paketler
+--------------------------------------------
+  - PyQt6>=6.11.0
+  - PyQt6-WebEngine>=6.11.0
+  - qtpy>=2.4.3
+
+Sistem Seviyesi Gereksinimler (apt ile)
+---------------------------------------
+  - libxcb-cursor0  (Qt xcb plugin icin)
+
+Ozet
+-----
+  PyWebView Linux'ta bir GUI backend'e ihtiyac duyar. GTK yerine Qt
+  backend'i kullanilmistir. PyQt6, PyQt6-WebEngine ve qtpy pip ile
+  kurulmus; libxcb-cursor0 sistem paketi olarak kurulmustur.
